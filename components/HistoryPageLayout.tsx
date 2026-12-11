@@ -12,7 +12,6 @@ import MonoText from "@/components/MonoText";
 interface BaseItem {
   id: string;
   created_at: string;
-  is_own: boolean;
 }
 
 interface HistoryPageLayoutProps<T extends BaseItem> {
@@ -100,7 +99,7 @@ export default function HistoryPageLayout<T extends BaseItem>({
                 style={{ background: "var(--muted)" }}
               />
               <MonoText color="muted">
-                Showing your {dataKey}, others are hidden
+                Showing only your {dataKey}
               </MonoText>
             </>
           )}
@@ -127,16 +126,13 @@ export default function HistoryPageLayout<T extends BaseItem>({
               style={{
                 borderColor:
                   expanded === item.id ? "var(--accent)" : "var(--border)",
-                opacity: item.is_own ? 1 : 0.4,
               }}
             >
               <button
                 onClick={() =>
-                  item.is_own &&
                   setExpanded(expanded === item.id ? null : item.id)
                 }
                 className="w-full text-left flex items-center gap-4 flex-wrap"
-                disabled={!item.is_own}
               >
                 <StatusBadge variant="border">
                   {item.id.slice(0, 8)}…
@@ -144,14 +140,12 @@ export default function HistoryPageLayout<T extends BaseItem>({
                 <span className="text-xs" style={{ color: "var(--muted)" }}>
                   {formatDate(item.created_at)}
                 </span>
-                {item.is_own && renderCardMeta(item)}
-                {item.is_own && (
-                  <span className="text-xs" style={{ color: "var(--muted)" }}>
-                    {expanded === item.id ? "▲" : "▼"}
-                  </span>
-                )}
+                {renderCardMeta(item)}
+                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  {expanded === item.id ? "▲" : "▼"}
+                </span>
               </button>
-              {expanded === item.id && item.is_own && (
+              {expanded === item.id && (
                 <div className="mt-4">{renderExpanded(item)}</div>
               )}
             </Card>

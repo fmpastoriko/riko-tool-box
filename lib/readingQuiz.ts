@@ -1,3 +1,4 @@
+import { shuffle } from "./shuffle.ts";
 import {
   OPTIONS_PER_QUESTION,
   QUESTION_COUNT,
@@ -70,15 +71,6 @@ export function stripMarkup(raw: string): string {
     .trim();
 }
 
-export function shuffle<T>(items: T[]): T[] {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
-
 export function readingToText(paragraphs: string[]): string {
   return paragraphs.join("\n\n");
 }
@@ -144,7 +136,7 @@ function clean(value: unknown, maxChars: number): string {
   return value.replace(/\s+/g, " ").trim().slice(0, maxChars);
 }
 
-function shuffleOptions(
+function reorderOptions(
   options: string[],
   answerIndex: number,
 ): { options: string[]; answerIndex: number } {
@@ -188,7 +180,7 @@ export function parseQuizQuestions(raw: string, count: number): QuizQuestion[] {
     )
       continue;
 
-    const shuffled = shuffleOptions(options, answerIndex);
+    const shuffled = reorderOptions(options, answerIndex);
     seen.add(key);
     out.push({
       question,

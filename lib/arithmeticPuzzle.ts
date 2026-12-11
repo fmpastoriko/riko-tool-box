@@ -1,3 +1,5 @@
+import { shuffle } from "./shuffle.ts";
+
 export type Operator = "+" | "-" | "*" | "/";
 export type HideTarget = "operator" | "number";
 
@@ -51,15 +53,6 @@ function randInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
 const OP_DISPLAY: Record<Operator, string> = {
   "+": "+",
   "-": "-",
@@ -100,6 +93,206 @@ function isValidEquation(
   if (op === "/" && a % b !== 0) return false;
   if (Math.abs(res) > 999) return false;
   return applyOp(a, op, b) === res;
+}
+
+interface SolutionEquation {
+  cells: [GridCell, GridCell, GridCell];
+  opCell: GridCell;
+}
+
+function buildSolutionEquations(grid: GridCell[][]): SolutionEquation[] {
+  const out: SolutionEquation[] = [];
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      const opCell = grid[r][c];
+      if (opCell.type !== "operator") continue;
+      const positions =
+        opCell.axis === "V"
+          ? [
+              [r - 1, c],
+              [r + 1, c],
+              [r + 3, c],
+            ]
+          : [
+              [r, c - 1],
+              [r, c + 1],
+              [r, c + 3],
+            ];
+      const cells = positions.map(([rr, cc]) => grid[rr]?.[cc]);
+      if (cells.some((cell) => cell?.type !== "number")) continue;
+      out.push({ cells: cells as [GridCell, GridCell, GridCell], opCell });
+    }
+  }
+  return out;
+}
+
+function knownNumber(
+  cell: GridCell,
+  assigned: Map<GridCell, number>,
+): number | null {
+  if (!cell.hidden && cell.value) {
+    const value = Number(cell.value);
+    if (Number.isInteger(value)) return value;
+  }
+  return assigned.get(cell) ?? null;
+}
+
+function knownOperator(
+  cell: GridCell,
+  assigned: Map<GridCell, Operator>,
+): Operator | null {
+  if (cell.hidden) return assigned.get(cell) ?? null;
+  return getOpFromChar(cell.value);
+}
+
+type Candidate = [number, Operator, number, number];
+
+function equationCandidates(
+  eq: SolutionEquation,
+  opts: PuzzleOptions,
+  assigned: Map<GridCell, number>,
+  assignedOps: Map<GridCell, Operator>,
+): Candidate[] | null {
+  const [a, b, res] = eq.cells.map((cell) => knownNumber(cell, assigned));
+  const knownOp = knownOperator(eq.opCell, assignedOps);
+  const ops = knownOp ? [knownOp] : opts.operators;
+  if (ops.length === 0) return [];
+
+  const unknown = [a, b, res].filter((value) => value === null).length;
+  const out: Candidate[] = [];
+  if (unknown === 0) {
+    for (const op of ops) {
+      if (isValidEquation(a!, op, b!, res!, opts.allowNegative)) {
+        out.push([a!, op, b!, res!]);
+      }
+    }
+    return out;
+  }
+  if (unknown === 3) return null;
+
+  const lo = opts.allowNegative ? -999 : 0;
+  for (const op of ops) {
+    if (unknown === 1 && res === null) {
+      const value = applyOp(a!, op, b!);
+      if (
+        Number.isInteger(value) &&
+        isValidEquation(a!, op, b!, value, opts.allowNegative)
+      ) {
+        out.push([a!, op, b!, value]);
+      }
+    } else if (unknown === 1) {
+      for (let value = lo; value <= 999; value++) {
+        if (a === null && isValidEquation(value, op, b!, res!, opts.allowNegative))
+          out.push([value, op, b!, res!]);
+        if (b === null && isValidEquation(a!, op, value, res!, opts.allowNegative))
+          out.push([a!, op, value, res!]);
+        if (res === null && isValidEquation(a!, op, b!, value, opts.allowNegative))
+          out.push([a!, op, b!, value]);
+      }
+    } else if (res === null) {
+      for (let value = lo; value <= 999; value++) {
+        const av = a === null ? value : a;
+        const bv = b === null ? value : b;
+        const rv = applyOp(av, op, bv);
+        if (
+          Number.isInteger(rv) &&
+          isValidEquation(av, op, bv, rv, opts.allowNegative)
+        ) {
+          out.push([av, op, bv, rv]);
+        }
+      }
+    } else {
+      for (let av = lo; av <= 999; av++) {
+        let bv: number;
+        switch (op) {
+          case "+":
+            bv = res - av;
+            break;
+          case "-":
+            bv = av - res;
+            break;
+          case "*":
+            if (av === 0) {
+              if (res === 0) return null;
+              continue;
+            }
+            bv = res / av;
+            break;
+          case "/":
+            if (res === 0) return null;
+            bv = av / res;
+            break;
+        }
+        if (!Number.isInteger(bv) || bv < lo || bv > 999) continue;
+        if (isValidEquation(av, op, bv, res, opts.allowNegative)) {
+          out.push([av, op, bv, res]);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function countSolutions(
+  grid: GridCell[][],
+  opts: PuzzleOptions,
+  cap = 2,
+): number {
+  const equations = buildSolutionEquations(grid);
+  const assigned = new Map<GridCell, number>();
+  const assignedOps = new Map<GridCell, Operator>();
+  let count = 0;
+
+  const search = () => {
+    if (count >= cap) return;
+    let best: { eq: SolutionEquation; candidates: Candidate[] } | null = null;
+    let bestUnknowns = Infinity;
+    for (const eq of equations) {
+      const opUnknown = knownOperator(eq.opCell, assignedOps) === null;
+      const unknowns =
+        eq.cells.filter((cell) => knownNumber(cell, assigned) === null).length +
+        (opUnknown ? 1 : 0);
+      if (unknowns === 0) continue;
+      const candidates = equationCandidates(eq, opts, assigned, assignedOps);
+      if (candidates === null) {
+        count = cap;
+        return;
+      }
+      if (candidates.length === 0) return;
+      if (
+        best === null ||
+        unknowns < bestUnknowns ||
+        (unknowns === bestUnknowns && candidates.length < best.candidates.length)
+      ) {
+        best = { eq, candidates };
+        bestUnknowns = unknowns;
+      }
+    }
+    if (best === null) {
+      count++;
+      return;
+    }
+    for (const values of best.candidates) {
+      const cellValues = [values[0], values[2], values[3]];
+      const added: GridCell[] = [];
+      for (let i = 0; i < 3; i++) {
+        const cell = best.eq.cells[i];
+        if (knownNumber(cell, assigned) !== null) continue;
+        assigned.set(cell, cellValues[i]);
+        added.push(cell);
+      }
+      const opCell = best.eq.opCell;
+      const opAssigned = knownOperator(opCell, assignedOps) !== null;
+      if (!opAssigned) assignedOps.set(opCell, values[1]);
+      search();
+      for (const cell of added) assigned.delete(cell);
+      if (!opAssigned) assignedOps.delete(opCell);
+      if (count >= cap) return;
+    }
+  };
+
+  search();
+  return Math.min(count, cap);
 }
 
 function gcd(a: number, b: number): number {
@@ -446,13 +639,12 @@ class PuzzleGenerator {
 
     if (knownCount === 2) {
       const unknownIdx = nums.findIndex((n) => n === null);
-      const known = nums.filter((n) => n !== null) as number[];
       const ops = existingOp
         ? [existingOp]
         : shuffle([...this.options.operators]);
 
       for (const op of ops) {
-        const solved = this.solveUnknown(known[0], known[1], unknownIdx, op);
+        const solved = this.solveUnknown(nums, unknownIdx, op);
         if (solved !== null) {
           const result = [...nums] as number[];
           result[unknownIdx] = solved;
@@ -647,58 +839,57 @@ class PuzzleGenerator {
   }
 
   private solveUnknown(
-    a: number,
-    b: number,
+    nums: (number | null)[],
     unknownIdx: number,
     op: Operator,
   ): number | null {
-    let res: number;
+    let value: number;
 
     if (unknownIdx === 0) {
+      const b = nums[1]!;
+      const res = nums[2]!;
       switch (op) {
         case "+":
-          res = a - b;
+          value = res - b;
           break;
         case "-":
-          res = a + b;
+          value = res + b;
           break;
         case "*":
           if (b === 0) return null;
-          res = a / b;
+          value = res / b;
           break;
         case "/":
-          res = a * b;
+          value = res * b;
           break;
-        default:
-          return null;
       }
     } else if (unknownIdx === 1) {
+      const a = nums[0]!;
+      const res = nums[2]!;
       switch (op) {
         case "+":
-          res = a - b;
+          value = res - a;
           break;
         case "-":
-          res = a - b;
+          value = a - res;
           break;
         case "*":
           if (a === 0) return null;
-          res = b / a;
+          value = res / a;
           break;
         case "/":
-          if (b === 0) return null;
-          res = a / b;
+          if (res === 0) return null;
+          value = a / res;
           break;
-        default:
-          return null;
       }
     } else {
-      res = applyOp(a, op, b);
+      value = applyOp(nums[0]!, op, nums[1]!);
     }
 
-    if (!this.options.allowNegative && res < 0) return null;
-    if (Math.abs(res) > 999) return null;
-    if (!Number.isInteger(res)) return null;
-    return res;
+    if (!this.options.allowNegative && value < 0) return null;
+    if (Math.abs(value) > 999) return null;
+    if (!Number.isInteger(value)) return null;
+    return value;
   }
 
   generate(): Puzzle | null {
@@ -792,6 +983,28 @@ class PuzzleGenerator {
         const toReveal = numCells[randInt(0, numCells.length - 1)];
         toReveal.hidden = false;
       }
+    }
+
+    while (countSolutions(grid, this.options) > 1) {
+      const hiddenCells = grid
+        .flat()
+        .filter((c) => c.hidden && (c.type === "number" || c.type === "operator"));
+      if (hiddenCells.length === 0) break;
+      const equations = buildSolutionEquations(grid);
+      const ambiguous = hiddenCells.filter((cell) =>
+        equations.some((eq) => {
+          if (eq.opCell !== cell && !eq.cells.includes(cell)) return false;
+          const candidates = equationCandidates(
+            eq,
+            this.options,
+            new Map(),
+            new Map(),
+          );
+          return candidates === null || candidates.length > 1;
+        }),
+      );
+      const pool = ambiguous.length > 0 ? ambiguous : hiddenCells;
+      pool[randInt(0, pool.length - 1)].hidden = false;
     }
   }
 }

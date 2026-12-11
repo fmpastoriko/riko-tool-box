@@ -1,3 +1,5 @@
+import { shuffle } from "./shuffle.ts";
+
 export type Difficulty = "easy" | "medium" | "hard";
 
 export interface CrosswordClue {
@@ -27,13 +29,15 @@ export interface CrosswordPuzzle {
 
 const MAX_DIM = 30;
 
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
+function sortClues(
+  clues: CrosswordClue[],
+  priority: Set<string>,
+): CrosswordClue[] {
+  return [...clues].sort(
+    (a, b) =>
+      Number(priority.has(b.word)) - Number(priority.has(a.word)) ||
+      b.word.length - a.word.length,
+  );
 }
 
 type Dir = "across" | "down";
@@ -153,13 +157,14 @@ function findCandidates(
 function buildGrid(
   clues: CrosswordClue[],
   size: number,
+  priority: Set<string>,
 ): { placed: Placed[]; grid: (string | null)[][] } | null {
   const grid: (string | null)[][] = Array.from({ length: size }, () =>
     Array<string | null>(size).fill(null),
   );
   const placed: Placed[] = [];
 
-  const sorted = [...clues].sort((a, b) => b.word.length - a.word.length);
+  const sorted = sortClues(clues, priority);
   if (sorted.length === 0) return null;
 
   const first = sorted[0];
@@ -215,13 +220,14 @@ function buildGridGreedy(
   clues: CrosswordClue[],
   size: number,
   targetCount: number,
+  priority: Set<string>,
 ): { placed: Placed[]; grid: (string | null)[][] } {
   const grid: (string | null)[][] = Array.from({ length: size }, () =>
     Array<string | null>(size).fill(null),
   );
   const placed: Placed[] = [];
 
-  const sorted = [...clues].sort((a, b) => b.word.length - a.word.length);
+  const sorted = sortClues(clues, priority);
   if (sorted.length === 0) return { placed, grid };
 
   const first = sorted[0];
@@ -322,6 +328,7 @@ export interface GenerateOptions {
   topic?: string;
   difficulty?: Difficulty;
   targetCount?: number;
+  priorityWords?: string[];
 }
 
 export function generateCrossword(opts: GenerateOptions): CrosswordPuzzle | null {
@@ -332,6 +339,12 @@ export function generateCrossword(opts: GenerateOptions): CrosswordPuzzle | null
     }))
     .filter((c) => c.word.length >= 3 && c.word.length <= MAX_DIM && c.clue);
   if (cleaned.length === 0) return null;
+
+  const priority = new Set(
+    (opts.priorityWords ?? []).map((word) =>
+      word.toUpperCase().replace(/[^A-Z]/g, ""),
+    ),
+  );
 
   const maxLen = Math.max(...cleaned.map((c) => c.word.length));
   const n = cleaned.length;
@@ -348,7 +361,7 @@ export function generateCrossword(opts: GenerateOptions): CrosswordPuzzle | null
   let result: { placed: Placed[]; grid: (string | null)[][] } | null = null;
   for (const size of sizes) {
     for (let attempt = 0; attempt < 60; attempt++) {
-      const r = buildGridGreedy(shuffle(cleaned), size, target);
+      const r = buildGridGreedy(shuffle(cleaned), size, target, priority);
       if (!result || r.placed.length > result.placed.length) result = r;
       if (result.placed.length >= target) break;
     }
@@ -357,10 +370,8 @@ export function generateCrossword(opts: GenerateOptions): CrosswordPuzzle | null
   if (!result || result.placed.length < Math.min(target, 2)) {
     for (const size of sizes) {
       for (let attempt = 0; attempt < 4; attempt++) {
-        const sorted = [...shuffle(cleaned)].sort(
-          (a, b) => b.word.length - a.word.length,
-        );
-        const r = buildGrid(sorted, size);
+        const sorted = sortClues(shuffle(cleaned), priority);
+        const r = buildGrid(sorted, size, priority);
         if (r && (!result || r.placed.length > result.placed.length)) {
           result = r;
           if (result.placed.length >= target) break;

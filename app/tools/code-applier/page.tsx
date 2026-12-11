@@ -154,7 +154,6 @@ export default function CodeApplierPage() {
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [loadingBackups, setLoadingBackups] = useState(false);
   const [loadingZip, setLoadingZip] = useState(false);
-  const [zipName, setZipName] = useState("");
   const [pickedFilenames, setPickedFilenames] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [pasteText, setPasteText] = useState("");
@@ -186,9 +185,13 @@ export default function CodeApplierPage() {
       })
       .catch(() => {});
   }, []);
-  function loadBackups() {
+  function loadBackups(repoPath: string | null) {
+    if (!repoPath) {
+      setBackups([]);
+      return;
+    }
     setLoadingBackups(true);
-    fetch("/api/code-applier/backups")
+    fetch(`/api/code-applier/backups?repoPath=${encodeURIComponent(repoPath)}`)
       .then((r) => r.json())
       .then((d) => {
         setBackups(d.backups ?? []);
@@ -197,8 +200,10 @@ export default function CodeApplierPage() {
       .finally(() => setLoadingBackups(false));
   }
   useEffect(() => {
-    if (isLocal) loadBackups();
-  }, []);
+    if (!isLocal) return;
+    loadBackups(selectedRepo?.path ?? null);
+    setSelectedBackups(new Map());
+  }, [selectedRepo?.path]);
   async function handleZipPick(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -208,7 +213,6 @@ export default function CodeApplierPage() {
     setSelected(new Set());
     setResults([]);
     setApplied(false);
-    setZipName("");
     setPickedFilenames([file.name]);
     setPasteText("");
     setPasteError("");
@@ -251,7 +255,6 @@ export default function CodeApplierPage() {
     if (files.length === 0) return;
     setError("");
     setResults([]);
-    setZipName("");
     setPickedFilenames(files.map((f) => f.name));
     setZipEntries([]);
     setSelected(new Set());
@@ -299,7 +302,6 @@ export default function CodeApplierPage() {
     }
     setError("");
     setResults([]);
-    setZipName("");
     setPickedFilenames([]);
     setApplied(false);
     entries.sort((a, b) => a.path.localeCompare(b.path));
@@ -370,11 +372,10 @@ export default function CodeApplierPage() {
       } catch {}
       setZipEntries([]);
       setSelected(new Set());
-      setZipName("");
       setPickedFilenames([]);
     }
     setApplying(false);
-    loadBackups();
+    loadBackups(selectedRepo.path);
   }
   async function handleApply() {
     if (!selectedRepo || selected.size === 0 || applying) return;
@@ -427,7 +428,7 @@ export default function CodeApplierPage() {
     setSelectedBackups(new Map());
     setApplied(false);
     setApplying(false);
-    loadBackups();
+    loadBackups(selectedRepo.path);
   }
   const fileTreeEntries = zipEntries.map((e) => ({
     path: e.path,
@@ -522,11 +523,7 @@ export default function CodeApplierPage() {
                 className="btn-ghost text-xs py-1.5 px-3 flex-1"
                 disabled={loadingZip}
               >
-                {loadingZip
-                  ? "Reading…"
-                  : zipName
-                    ? `📦 ${zipName}`
-                    : "Pick Zip"}
+                {loadingZip ? "Reading…" : "Pick Zip"}
               </button>
               <button
                 onClick={() => filesInputRef.current?.click()}
@@ -703,7 +700,7 @@ export default function CodeApplierPage() {
             style={{ minWidth: 240, maxWidth: 300 }}
             headerRight={
               <button
-                onClick={loadBackups}
+                onClick={() => loadBackups(selectedRepo?.path ?? null)}
                 className="text-xs font-mono px-1.5 py-0.5 rounded border"
                 style={{ borderColor: "var(--border)", color: "var(--muted)" }}
                 disabled={loadingBackups}

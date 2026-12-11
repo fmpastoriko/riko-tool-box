@@ -5,12 +5,14 @@ import {
   type CrosswordPuzzle,
   type Difficulty,
 } from "@/lib/crosswordPuzzle";
+import { shuffle } from "@/lib/shuffle";
 import ToolHeader from "@/components/ToolHeader";
 import PanelBox from "@/components/PanelBox";
 import { TOOLS_CONFIG } from "@/config/tools";
 import Slider from "@/components/Slider";
 import PuzzleNavigation from "@/components/PuzzleNavigation";
 import { downloadPdf } from "@/lib/downloadPdf";
+import { postJsonWithRetry } from "@/lib/fetchRetry";
 import Card from "@/components/Card";
 import EmptyState from "@/components/EmptyState";
 import ErrorText from "@/components/ErrorText";
@@ -96,26 +98,21 @@ export default function CrosswordsPage() {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    let attempts = 0;
     let lastError = "";
-    while (attempts < MAX_RETRIES) {
-      if (controller.signal.aborted) break;
-      const timeoutId = setTimeout(
-        () => controller.abort(),
-        GENERATE_TIMEOUT_MS * (attempts + 1),
-      );
-      try {
-        const res = await fetch("/api/crosswords/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            topic: topic.trim(),
-            count: wordCount,
-            difficulty,
-          }),
+    try {
+      const res = await postJsonWithRetry(
+        "/api/crosswords/generate",
+        { topic: topic.trim(), count: wordCount, difficulty },
+        {
+          timeoutMs: GENERATE_TIMEOUT_MS,
+          retries: MAX_RETRIES,
           signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
+          onRetry: (attempt) => setRetryCount(attempt),
+        },
+      );
+      if (!res) {
+        lastError = "Timeout setelah beberapa kali percobaan.";
+      } else {
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
           throw new Error(j.error || "Gagal generate");
@@ -123,6 +120,10 @@ export default function CrosswordsPage() {
         const data = await res.json();
         const clues = data.clues as { word: string; clue: string }[];
         const crosswordId = data.crosswordId as number | undefined;
+        const reviewItems = (data.reviewItems ?? []) as {
+          id: string;
+          word: string;
+        }[];
         if (!clues || clues.length < 3) throw new Error("Kata terlalu sedikit");
         if (crosswordId) {
           setLastCrosswordId(crosswordId);
@@ -136,11 +137,11 @@ export default function CrosswordsPage() {
             topic: topic.trim(),
             difficulty,
             targetCount: wordCount,
+            priorityWords: reviewItems.map((item) => item.word),
           });
           if (p && p.placements.length >= 2) {
             const placedWords = p.placements.map((pl) => pl.word);
-            const shuffled = [...placedWords].sort(() => Math.random() - 0.5);
-            const prefilledWords = shuffled.slice(
+            const prefilledWords = shuffle(placedWords).slice(
               0,
               Math.min(prefillCount, placedWords.length),
             );
@@ -155,28 +156,29 @@ export default function CrosswordsPage() {
         if (generated.length === 0)
           throw new Error("Gagal menyusun grid. Coba kata lain.");
 
+        const placed = new Set(
+          generated.flatMap((p) => p.placements.map((pl) => pl.word)),
+        );
+        const ids = reviewItems
+          .filter((item) => placed.has(item.word))
+          .map((item) => item.id);
+        if (ids.length > 0) {
+          fetch("/api/crosswords/review", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids }),
+          }).catch(() => {});
+        }
+
         setPuzzles(generated);
         setCurrentIndex(0);
         await updatePdfPreview(generated);
         setLoading(false);
         abortRef.current = null;
         return;
-      } catch (e: unknown) {
-        clearTimeout(timeoutId);
-        if (e instanceof Error && e.name === "AbortError") {
-          attempts++;
-          setRetryCount(attempts);
-          if (attempts >= MAX_RETRIES) {
-            lastError = "Timeout setelah beberapa kali percobaan.";
-            break;
-          }
-          const newController = new AbortController();
-          abortRef.current = newController;
-          continue;
-        }
-        lastError = e instanceof Error ? e.message : "Generation failed.";
-        break;
       }
+    } catch (e: unknown) {
+      lastError = e instanceof Error ? e.message : "Generation failed.";
     }
     setError(lastError || "Generation failed.");
     setLoading(false);

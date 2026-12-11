@@ -12,7 +12,6 @@ interface Session {
   options_json: string;
   puzzles_json: string;
   created_at: string;
-  is_own: boolean;
 }
 
 export default function WordSearchHistoryPage() {

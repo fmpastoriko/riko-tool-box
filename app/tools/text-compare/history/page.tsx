@@ -8,7 +8,6 @@ interface Comparison {
   text_a: string;
   text_b: string;
   created_at: string;
-  is_own: boolean;
 }
 
 function TextPreview({ text }: { text: string }) {

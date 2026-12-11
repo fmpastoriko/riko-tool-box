@@ -9,8 +9,6 @@ interface OutputPanelProps {
   joinedFiles: { path: string; content: string }[];
   fullContextFiles: Set<string>;
   allExpanded: boolean;
-  templates: { id: string; label: string }[];
-  selectedTemplates: Set<string>;
   onCopy: () => void;
   onDownload: () => void;
   onToggleFullContext: (path: string) => void;

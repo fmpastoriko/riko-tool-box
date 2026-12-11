@@ -5,10 +5,10 @@ import { requireLocal } from "@/lib/localGuard";
 import { validateFileWrite } from "@/lib/validateFileWrite";
 import { prettifiedResponse, internalError } from "@/lib/apiUtils";
 import { runPrettier } from "@/lib/prettierFile";
-import { BACKUP_DIR } from "@/lib/backupUtils";
+import { repoBackupDir } from "@/lib/backupUtils";
 
 export async function POST(req: NextRequest) {
-  const guard = requireLocal();
+  const guard = requireLocal(req);
   if (guard) return guard;
 
   try {
@@ -26,10 +26,14 @@ export async function POST(req: NextRequest) {
     }
 
     const resolvedBackup = path.resolve(backupPath);
-    const resolvedDir = path.resolve(BACKUP_DIR);
-    if (!resolvedBackup.startsWith(resolvedDir + path.sep)) {
+    const backupRoot = path.resolve(repoBackupDir(repoPath));
+    if (
+      !resolvedBackup.startsWith(backupRoot + path.sep) ||
+      path.relative(backupRoot, path.dirname(resolvedBackup)) !==
+        path.normalize(filePath)
+    ) {
       return NextResponse.json(
-        { error: "Invalid backup path" },
+        { error: "Backup does not belong to this repo file" },
         { status: 400 },
       );
     }
@@ -47,7 +51,7 @@ export async function POST(req: NextRequest) {
 
     fs.copyFileSync(resolvedBackup, abs);
     const prettified = runPrettier(abs, repoPath);
-    return prettifiedResponse(prettified !== null && prettified !== undefined);
+    return prettifiedResponse(prettified);
   } catch {
     return internalError();
   }

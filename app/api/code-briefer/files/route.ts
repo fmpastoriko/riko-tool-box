@@ -3,8 +3,7 @@ import fs from "fs";
 import path from "path";
 import { DEFAULT_EXTS, IGNORED_DIRS } from "@/config/fileExtensions";
 import { internalError } from "@/lib/apiUtils";
-
-const CONFIG_PATH = path.join(process.cwd(), "config", "repos.config.json");
+import { getRepos, isRepoAllowed } from "@/lib/repos";
 
 function matchesExt(name: string, exts: Set<string>): boolean {
   const ext = path.extname(name).toLowerCase();
@@ -46,15 +45,7 @@ function walkDir(
 }
 
 export async function GET() {
-  try {
-    if (!fs.existsSync(CONFIG_PATH)) return NextResponse.json({ repos: [] });
-    const repos: { label: string; path: string }[] = JSON.parse(
-      fs.readFileSync(CONFIG_PATH, "utf-8"),
-    );
-    return NextResponse.json({ repos });
-  } catch {
-    return internalError();
-  }
+  return NextResponse.json({ repos: getRepos() });
 }
 
 export async function POST(req: NextRequest) {
@@ -67,17 +58,7 @@ export async function POST(req: NextRequest) {
     if (!repoPath)
       return NextResponse.json({ error: "repoPath required" }, { status: 400 });
 
-    if (!fs.existsSync(CONFIG_PATH))
-      return NextResponse.json(
-        { error: "repos.config.json not found" },
-        { status: 404 },
-      );
-
-    const repos: { label: string; path: string }[] = JSON.parse(
-      fs.readFileSync(CONFIG_PATH, "utf-8"),
-    );
-    const repo = repos.find((r) => r.path === repoPath);
-    if (!repo)
+    if (!isRepoAllowed(repoPath))
       return NextResponse.json(
         { error: "Repo not in allowlist" },
         { status: 403 },

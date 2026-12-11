@@ -25,7 +25,7 @@ export function summarizeFile(
     if (isJS) return summarizeJS(content, "semi");
     if (ext === "css" || ext === "scss") return summarizeCSS(content, "semi");
     if (ext === "vue") return summarizeVue(content, "semi");
-    if (ext === "py") return summarizePython(content, "semi");
+    if (ext === "py") return summarizePython(content);
     if (ext === "sql") return summarizeSQL(content, "semi");
     if (ext === "json") return summarizeJSON(filePath, content);
     return filePath.split("/").pop() ?? filePath;
@@ -35,7 +35,7 @@ export function summarizeFile(
     if (isJS) return summarizeJS(content, "full");
     if (ext === "css" || ext === "scss") return summarizeCSS(content, "full");
     if (ext === "vue") return summarizeVue(content, "full");
-    if (ext === "py") return summarizePython(content, "full");
+    if (ext === "py") return summarizePython(content);
     if (ext === "sql") return summarizeSQL(content, "full");
     if (ext === "json") return summarizeJSON(filePath, content);
     return content.split("\n").slice(0, 8).join("\n");
@@ -221,7 +221,7 @@ function summarizePythonNames(content: string): string {
   return result.join("\n");
 }
 
-function summarizePython(content: string, mode: "full" | "semi"): string {
+function summarizePython(content: string): string {
   const lines = content.split("\n");
   const result: string[] = [];
   for (const line of lines) {
@@ -233,11 +233,7 @@ function summarizePython(content: string, mode: "full" | "semi"): string {
       trimmed.startsWith("import ") ||
       trimmed.startsWith("from ");
     if (isSig) {
-      if (mode === "semi") {
-        result.push(trimmed.replace(/\(.*/, "").replace(/:$/, "").trim());
-      } else {
-        result.push(trimmed.replace(/\(.*/, "").replace(/:$/, "").trim());
-      }
+      result.push(trimmed.replace(/\(.*/, "").replace(/:$/, "").trim());
     }
   }
   return result.join("\n");

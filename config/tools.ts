@@ -30,9 +30,9 @@ export const TOOLS_CONFIG: ToolConfig[] = [
     icon: "chatbot",
     highlight: true,
     description:
-      "Chat with a local LLM via Ollama. Sessions saved to DB, 100 message cap per session, 10 sessions max.",
-    shortDescription: "Chat with a local or hosted LLM.",
-    demonstrates: ["Ollama", "Streaming", "Local LLM", "DB"],
+      "Chat with hosted Groq and Gemini LLMs. Sessions saved to DB, 100 messages per session, 30 sessions max for the owner.",
+    shortDescription: "Chat with a hosted LLM.",
+    demonstrates: ["Groq", "Gemini", "Streaming", "DB"],
     mediumUrl:
       "https://medium.com/@fransiskuspastoriko/i-built-an-ai-toolbox-to-reduce-my-claude-usage-835c73bd7676",
   },
@@ -42,9 +42,9 @@ export const TOOLS_CONFIG: ToolConfig[] = [
     icon: "codebriefer",
     highlight: true,
     description:
-      "Join code files from a local repo, prepend a prompt, and output a single context-ready block for any LLM. Smart Select uses Ollama + Qwen to auto-pick relevant files.",
+      "Join code files from a local repo, prepend a prompt, and output a single context-ready block for any LLM. Smart Select uses Groq and Gemini to auto-pick relevant files.",
     shortDescription: "Join code files, prepend a prompt, ship to any LLM.",
-    demonstrates: ["Ollama / Qwen", "File tree", "AI integration", "DB"],
+    demonstrates: ["Groq / Gemini", "File tree", "AI integration", "DB"],
     mediumUrl:
       "https://medium.com/@fransiskuspastoriko/i-built-an-ai-toolbox-to-reduce-my-claude-usage-835c73bd7676",
   },
@@ -57,7 +57,7 @@ export const TOOLS_CONFIG: ToolConfig[] = [
     localOnlyReason:
       "Unavailable for the Vercel version because the whole purpose of this tool is to write directly to local files. This is quite risky to host. Kindly clone the repo if you want this feature.",
     description:
-      "Upload a zip, pick which files to apply, and write them directly into a local repo. Runs Prettier automatically after writing. Disabled for the Vercel version because it writes to your local files — clone the repo for this one.",
+      "Upload a zip, pick which files to apply, and write them directly into a local repo. Runs Prettier automatically after writing. Disabled for the Vercel version because it writes to your local files. Clone the repo for this one.",
     shortDescription: "Apply zip file contents directly to a local repo.",
     demonstrates: ["File writes", "Prettier", "Local only"],
   },
@@ -67,9 +67,9 @@ export const TOOLS_CONFIG: ToolConfig[] = [
     icon: "textcompare",
     highlight: true,
     description:
-      "Paste two text blocks and see exactly what changed; side-by-side split view with inline character diff. Save comparisons and share via permalink.",
+      "Paste two text blocks and see exactly what changed; side-by-side split view with inline character diff. Save comparisons and review them in history.",
     shortDescription: "Myers diff with inline character highlighting.",
-    demonstrates: ["Myers diff", "jsdiff", "Save & Share", "DB"],
+    demonstrates: ["Myers diff", "jsdiff", "Save & History", "DB"],
     mediumUrl:
       "https://medium.com/@fransiskuspastoriko/i-built-my-own-text-diff-tool-because-i-dont-trust-the-internet-with-my-data-4f28c4d0474c",
   },
@@ -80,9 +80,9 @@ export const TOOLS_CONFIG: ToolConfig[] = [
     highlight: true,
     hasHistory: true,
     description:
-      "Generate printable arithmetic crossword puzzles with branching equation chains. Configure operators, number range, difficulty, and chain depth. Download as PDF with answer key.",
+      "Generate printable arithmetic crossword puzzles with unique answers. Configure operators, number range, and hide percentage. Download as PDF with answer key.",
     shortDescription: "Generate printable arithmetic crossword puzzles as PDF.",
-    demonstrates: ["Puzzle generation", "PDFKit", "DB"],
+    demonstrates: ["Puzzle generation", "pdf-lib", "DB"],
   },
   {
     href: "/tools/word-search",
@@ -93,7 +93,7 @@ export const TOOLS_CONFIG: ToolConfig[] = [
     description:
       "Generate printable Indonesian word search puzzles by topic. AI generates contextually relevant words via Groq, placed on a grid with backtracking. Download as PDF with answer key.",
     shortDescription: "Generate printable Indonesian word search puzzles.",
-    demonstrates: ["Groq AI", "Backtracking", "PDFKit", "DB"],
+    demonstrates: ["Groq AI", "Backtracking", "pdf-lib", "DB"],
   },
   {
     href: "/tools/crosswords",
@@ -101,9 +101,9 @@ export const TOOLS_CONFIG: ToolConfig[] = [
     icon: "crossword",
     highlight: true,
     description:
-      "Generate Indonesian crossword puzzles. Pick a topic, difficulty, and word count; the LLM picks words plus clues and a backtracking solver lays them out on a grid. Download as PDF with answer key.",
+      "Generate Indonesian crossword puzzles. Pick a topic, difficulty, and word count; the LLM picks words plus clues and a greedy layout places them on a grid. Download as PDF with answer key.",
     shortDescription: "Generate printable Indonesian crossword puzzles.",
-    demonstrates: ["LLM clue gen", "Backtracking", "pdf-lib"],
+    demonstrates: ["LLM clue gen", "Greedy layout", "pdf-lib"],
   },
   {
     href: "/tools/reading-quiz",

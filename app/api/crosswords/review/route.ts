@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { neonDb } from "@/lib/db";
 import { getRequestContext } from "@/lib/requestContext";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { internalError } from "@/lib/apiUtils";
+import { pruneVisitorRows, UUID_RE } from "@/lib/visitorLimits";
 
 interface ReviewItem {
   word: string;
@@ -9,21 +11,6 @@ interface ReviewItem {
 }
 
 const REVIEW_DELAY_DAYS = 7;
-
-async function ensureTable() {
-  await neonDb`CREATE TABLE IF NOT EXISTS tts_review_queue (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id TEXT NOT NULL,
-    word TEXT NOT NULL,
-    clue TEXT NOT NULL,
-    marked_at_session_count INT NOT NULL DEFAULT 0,
-    shown_count INT NOT NULL DEFAULT 0,
-    completed BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMPTZ DEFAULT NOW()
-  )`;
-  await neonDb`ALTER TABLE tts_review_queue ADD COLUMN IF NOT EXISTS crossword_id INT`;
-  await neonDb`ALTER TABLE tts_review_queue ADD COLUMN IF NOT EXISTS due_at TIMESTAMPTZ`;
-}
 
 async function crosswordBelongsToUser(
   userId: string,
@@ -63,7 +50,8 @@ export async function POST(req: NextRequest) {
   for (const it of items) {
     if (typeof it.word !== "string") continue;
     const word = it.word.toUpperCase().replace(/[^A-Z]/g, "");
-    const clue = typeof it.clue === "string" ? it.clue.trim() : "";
+    const clue =
+      typeof it.clue === "string" ? it.clue.trim().slice(0, 200) : "";
     if (word.length < 3 || word.length > 20) continue;
     if (seen.has(word)) continue;
     seen.add(word);
@@ -78,7 +66,6 @@ export async function POST(req: NextRequest) {
   const userId = owner ? "owner" : hashedIp;
 
   try {
-    await ensureTable();
     const exists = await crosswordBelongsToUser(userId, crosswordId);
     if (!exists) {
       return NextResponse.json(
@@ -99,10 +86,42 @@ export async function POST(req: NextRequest) {
         )
       `;
     }
+    if (!owner) await pruneVisitorRows("tts_review_queue", hashedIp, 200, 1000);
     return NextResponse.json({ ok: true, added: cleaned.length });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    console.error("[crosswords/review]", msg);
-    return NextResponse.json({ error: `Failed: ${msg}` }, { status: 500 });
+    console.error("[crosswords/review]", e);
+    return internalError();
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const limit = checkRateLimit(req, 30);
+  if (!limit.allowed)
+    return NextResponse.json({ error: "Rate limited" }, { status: 429 });
+
+  const body = await req.json().catch(() => null);
+  const { ids } = (body ?? {}) as { ids?: unknown };
+  if (
+    !Array.isArray(ids) ||
+    ids.length < 1 ||
+    ids.length > 50 ||
+    !ids.every((id) => typeof id === "string" && UUID_RE.test(id))
+  ) {
+    return NextResponse.json({ error: "Invalid ids" }, { status: 400 });
+  }
+
+  const { owner, hashedIp } = await getRequestContext(req);
+  const userId = owner ? "owner" : hashedIp;
+
+  try {
+    await neonDb`
+      UPDATE tts_review_queue
+      SET completed = TRUE
+      WHERE id = ANY(${ids}) AND user_id = ${userId}
+    `;
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    console.error("[crosswords/review PATCH]", e);
+    return internalError();
   }
 }

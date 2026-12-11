@@ -10,11 +10,6 @@ export async function getServerRole(): Promise<Role> {
   return "unauthenticated";
 }
 
-export async function getServerUserId(): Promise<string | null> {
-  const session = await getServerSession(authOptions);
-  return (session?.user as { sub?: string })?.sub ?? null;
-}
-
 export function isOwnerRole(role: Role): boolean {
   return role === "owner";
 }

@@ -212,16 +212,20 @@ function DiffRow({ leftSide, rightSide }: { leftSide: Side; rightSide: Side }) {
   );
 }
 
-async function autoSave(textA: string, textB: string): Promise<string | null> {
+async function autoSave(
+  textA: string,
+  textB: string,
+  id: string | null,
+): Promise<string | null> {
   try {
     const res = await fetch("/api/text-compare", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text_a: textA, text_b: textB }),
+      body: JSON.stringify({ text_a: textA, text_b: textB, id }),
     });
     if (!res.ok) return null;
-    const { id } = await res.json();
-    return id as string;
+    const { id: savedRowId } = await res.json();
+    return savedRowId as string;
   } catch {
     return null;
   }
@@ -244,6 +248,7 @@ function TextCompareInner() {
   const [mode, setMode] = useState<"split" | "unified">("split");
   const [savedId, setSavedId] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rowIdRef = useRef<string | null>(null);
 
   const changes = useMemo(
     () => (left || right ? diffLines(left, right) : []),
@@ -252,12 +257,18 @@ function TextCompareInner() {
   const pairs = useMemo(() => buildSideBySide(changes), [changes]);
 
   useEffect(() => {
-    if (!left || !right) return;
+    if (!left || !right) {
+      rowIdRef.current = null;
+      return;
+    }
     setSavedId(null);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(async () => {
-      const id = await autoSave(left, right);
-      if (id) setSavedId(id);
+      const id = await autoSave(left, right, rowIdRef.current);
+      if (id) {
+        rowIdRef.current = id;
+        setSavedId(id);
+      }
     }, 1500);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);

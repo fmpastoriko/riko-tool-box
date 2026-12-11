@@ -25,7 +25,3 @@ export function downloadBlob(blob: Blob, filename: string): void {
   a.click();
   URL.revokeObjectURL(url);
 }
-
-export function downloadText(text: string, filename: string): void {
-  downloadBlob(new Blob([text], { type: "text/plain" }), filename);
-}

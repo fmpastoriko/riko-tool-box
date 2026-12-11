@@ -14,7 +14,7 @@ const BLOCKED_FILENAMES = new Set([
 ]);
 
 export async function POST(req: NextRequest) {
-  const guard = requireLocal();
+  const guard = requireLocal(req);
   if (guard) return guard;
 
   try {

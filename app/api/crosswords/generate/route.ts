@@ -3,6 +3,8 @@ import { generateText } from "@/lib/llm";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { neonDb } from "@/lib/db";
 import { getRequestContext } from "@/lib/requestContext";
+import { parseJsonArray } from "@/lib/llmJson";
+import { pruneVisitorRows } from "@/lib/visitorLimits";
 
 type Difficulty = "easy" | "medium" | "hard";
 
@@ -41,12 +43,8 @@ Clue harus spesifik (deskripsi fungsi/ciri/konteks unik), bukan generik seperti 
 Hindari duplikasi.${skipBlock}`;
   try {
     const { text } = await generateText(prompt, owner);
-    const clean = text.replace(/```json|```/g, "").trim();
-    const start = clean.indexOf("[");
-    const end = clean.lastIndexOf("]");
-    if (start < 0 || end < 0) return [];
-    const parsed = JSON.parse(clean.slice(start, end + 1)) as unknown;
-    if (!Array.isArray(parsed)) return [];
+    const parsed = parseJsonArray(text);
+    if (!parsed) return [];
     const out: { word: string; clue: string }[] = [];
     const seen = new Set(skip);
     for (const c of parsed as { word?: unknown; clue?: unknown }[]) {
@@ -68,34 +66,10 @@ Hindari duplikasi.${skipBlock}`;
   }
 }
 
-async function ensureTable() {
-  await neonDb`CREATE TABLE IF NOT EXISTS tts_sessions (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    topic TEXT NOT NULL,
-    difficulty TEXT NOT NULL,
-    words_json TEXT NOT NULL,
-    hashed_ip TEXT,
-    user_id TEXT,
-    created_at TIMESTAMPTZ DEFAULT NOW()
-  )`;
-  await neonDb`ALTER TABLE tts_sessions ADD COLUMN IF NOT EXISTS user_session_index INT`;
-  await neonDb`CREATE TABLE IF NOT EXISTS tts_review_queue (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id TEXT NOT NULL,
-    word TEXT NOT NULL,
-    clue TEXT NOT NULL,
-    marked_at_session_count INT NOT NULL DEFAULT 0,
-    shown_count INT NOT NULL DEFAULT 0,
-    completed BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMPTZ DEFAULT NOW()
-  )`;
-  await neonDb`ALTER TABLE tts_review_queue ADD COLUMN IF NOT EXISTS crossword_id INT`;
-  await neonDb`ALTER TABLE tts_review_queue ADD COLUMN IF NOT EXISTS due_at TIMESTAMPTZ`;
-}
-
 async function getUserSessionCount(userId: string): Promise<number> {
   const rows = (await neonDb`
-    SELECT COUNT(*)::int AS n FROM tts_sessions WHERE user_id = ${userId}
+    SELECT COALESCE(MAX(user_session_index), 0)::int AS n
+    FROM tts_sessions WHERE user_id = ${userId}
   `) as { n: number }[];
   return rows[0]?.n ?? 0;
 }
@@ -175,7 +149,6 @@ export async function POST(req: NextRequest) {
   const { owner, hashedIp } = await getRequestContext(req);
   const userId = owner ? "owner" : hashedIp;
 
-  await ensureTable();
   const banned = await getBannedWords(userId);
   const prevCount = await getUserSessionCount(userId);
   const newSessionIndex = prevCount + 1;
@@ -260,13 +233,8 @@ Contoh format yang BAIK: [{"word":"ANJING","clue":"Mamalia peliharaan suka mengg
 
   try {
     const { text } = await generateText(prompt, owner);
-    const clean = text.replace(/```json|```/g, "").trim();
-    const start = clean.indexOf("[");
-    const end = clean.lastIndexOf("]");
-    if (start < 0 || end < 0) throw new Error("No JSON array");
-    const parsed = JSON.parse(clean.slice(start, end + 1)) as unknown;
-
-    if (!Array.isArray(parsed)) throw new Error("Not an array");
+    const parsed = parseJsonArray(text);
+    if (!parsed) throw new Error("No JSON array");
 
     const llmAll = (parsed as { word?: unknown; clue?: unknown }[])
       .map((c) => ({
@@ -354,22 +322,17 @@ Contoh format yang BAIK: [{"word":"ANJING","clue":"Mamalia peliharaan suka mengg
           ${newSessionIndex}
         )
       `;
+      if (!owner) await pruneVisitorRows("tts_sessions", hashedIp, 10, 50);
     } catch {}
-
-    for (const r of reviewSubset) {
-      try {
-        await neonDb`
-          UPDATE tts_review_queue
-          SET completed = TRUE
-          WHERE id = ${r.id}
-        `;
-      } catch {}
-    }
 
     return NextResponse.json({
       crosswordId: newSessionIndex,
       clues: merged,
       reviewedWords: forcedOut.map((c) => c.word),
+      reviewItems: reviewSubset.map((r) => ({
+        id: r.id,
+        word: r.word.toUpperCase(),
+      })),
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

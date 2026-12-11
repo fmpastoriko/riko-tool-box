@@ -1,6 +1,6 @@
 # Riko Toolbox
 
-Personal portfolio site and developer toolbox. Built with Next.js 14, Tailwind CSS, and Neon PostgreSQL.
+Personal portfolio site and developer toolbox. Built with Next.js 16, React 19, Tailwind CSS, and Neon PostgreSQL.
 
 ---
 
@@ -46,8 +46,8 @@ This site serves a dual purpose: it introduces the developer's background and ca
 
 | Technology   | Version          | Purpose                           |
 | ------------ | ---------------- | --------------------------------- |
-| Next.js      | 14+ (App Router) | React framework, routing, SSR/SSG |
-| React        | 18+              | UI component library              |
+| Next.js      | 16 (App Router)  | React framework, routing, SSR/SSG |
+| React        | 19               | UI component library              |
 | Tailwind CSS | 3+               | Utility-first styling             |
 | TypeScript   | 5+               | Type safety across codebase       |
 | NextAuth.js  | 4+               | Authentication (Google OAuth)     |
@@ -76,6 +76,10 @@ Two states only, unauthenticated and owner. No guest role.
 
 Owner is determined by matching the Google account email against `OWNER_EMAIL`. Any other Google account is rejected at the callback level.
 
+Every history list shows only the caller's own saves. The owner sees owner saves. Unauthenticated visitors see saves made from the same IP hash. No list shows another person's rows.
+
+Visitor saves are size-limited and pruned on insert. Each tool keeps a visitor's newest 10 saves and the newest 50 visitor saves in total. Chat keeps 10 sessions per visitor and 20 visitor sessions in total, while the owner keeps 30 chat sessions. Each chat allows 100 messages. Text Compare has no rate limit, and editing the same pair updates one saved row.
+
 ---
 
 ## 3. Site Structure & Routing
@@ -86,17 +90,17 @@ Owner is determined by matching the Google account email against `OWNER_EMAIL`. 
 | /login                           | Google sign-in            | None                               |
 | /tools                           | Tool Directory            | None                               |
 | /tools/text-compare              | Text Compare              | None                               |
-| /tools/text-compare/history      | Text Compare History      | Owner only                         |
+| /tools/text-compare/history      | Text Compare History      | Own saves only                         |
 | /tools/code-briefer              | Code Briefer              | None                               |
-| /tools/code-briefer/history      | Code Briefer History      | Owner only                         |
+| /tools/code-briefer/history      | Code Briefer History      | Own saves only                         |
 | /tools/chatbot                   | Chatbot                   | None (unauthenticated = IP-scoped) |
 | /tools/code-applier              | Code Applier              | None (local mode only)             |
 | /tools/arithmetic-puzzle         | Arithmetic Puzzle         | None                               |
-| /tools/arithmetic-puzzle/history | Arithmetic Puzzle History | Owner only                         |
+| /tools/arithmetic-puzzle/history | Arithmetic Puzzle History | Own saves only                         |
 | /tools/word-search               | Word Search               | None                               |
-| /tools/word-search/history       | Word Search History       | Owner only                         |
+| /tools/word-search/history       | Word Search History       | Own saves only                         |
 | /tools/reading-quiz              | Reading Quiz              | None                               |
-| /tools/reading-quiz/history      | Reading Quiz History      | Owner only                         |
+| /tools/reading-quiz/history      | Reading Quiz History      | Own saves only                         |
 
 ---
 
@@ -121,14 +125,14 @@ Owner is determined by matching the Google account email against `OWNER_EMAIL`. 
 | Algorithm | Myers diff via jsdiff                             |
 | Rendering | Client-side, real-time                            |
 | DB write  | Auto-saved on every comparison                    |
-| History   | Owner only                                        |
+| History   | Own saves only                                        |
 
 #### API Routes
 
-| Route                | Method | Auth  | Description                               |
-| -------------------- | ------ | ----- | ----------------------------------------- |
-| /api/compare         | POST   | None  | Save comparison, rate limited (30/min/IP) |
-| /api/compare/history | GET    | Owner | Return all comparisons, decrypted         |
+| Route             | Method | Auth  | Description                              |
+| ----------------- | ------ | ----- | ---------------------------------------- |
+| /api/text-compare | GET    | None  | List own saved comparisons               |
+| /api/text-compare | POST   | None  | Save or update comparison, no rate limit |
 
 #### Database Schema
 
@@ -155,20 +159,17 @@ Owner data is encrypted at rest. Raw IPs are never stored, SHA-256 hash used as 
 
 #### API Routes
 
-| Route                          | Method | Auth  | Description                                           |
-| ------------------------------ | ------ | ----- | ----------------------------------------------------- |
-| /api/briefer/files             | GET    | None  | Return repo list                                      |
-| /api/briefer/files             | POST   | None  | Walk repo directory                                   |
-| /api/briefer/read              | POST   | None  | Read file contents, LOCAL only                        |
-| /api/briefer/smart-select      | POST   | None  | File selection via LLM, rate limited (20/min/IP)      |
-| /api/briefer/apply             | POST   | None  | Apply From/To change, LOCAL only, extension allowlist |
-| /api/briefer/sessions          | POST   | None  | Save session                                          |
-| /api/briefer/sessions          | GET    | Owner | Return sessions, decrypted                            |
-| /api/briefer/templates         | GET    | None  | Return prompt templates                               |
-| /api/briefer/templates         | POST   | Owner | Create template                                       |
-| /api/briefer/templates/:id     | PUT    | Owner | Update template                                       |
-| /api/briefer/templates/:id     | DELETE | Owner | Delete template                                       |
-| /api/briefer/templates/:id/use | POST   | None  | Increment used_count                                  |
+| Route                              | Method | Auth  | Description                                           |
+| ---------------------------------- | ------ | ----- | ----------------------------------------------------- |
+| /api/code-briefer/files            | GET    | None  | Return repo list                                      |
+| /api/code-briefer/files            | POST   | None  | Walk repo directory                                   |
+| /api/code-briefer/read             | POST   | None  | Read file contents, LOCAL only                        |
+| /api/code-briefer/smart-select     | POST   | None  | File selection via LLM, rate limited (20/min/IP)      |
+| /api/code-briefer/apply            | POST   | None  | Apply From/To change, LOCAL only, extension allowlist |
+| /api/code-briefer/sessions         | GET    | None  | List own saved sessions                               |
+| /api/code-briefer/sessions         | POST   | None  | Save session                                          |
+| /api/code-briefer/templates        | GET    | None  | Return prompt templates                               |
+| /api/code-briefer/templates/:id/use | POST  | None  | Increment used_count                                  |
 
 #### Database Schema
 
@@ -188,22 +189,22 @@ Owner data is encrypted at rest. Raw IPs are never stored, SHA-256 hash used as 
 | --------------- | --------------------------------------------------------------------------------- |
 | Purpose         | Chat with LLM, sessions persisted for owner and IP-scoped for unauthenticated     |
 | Unauthenticated | IP-scoped, `user_id = sha256(ip)`, demo warning shown                             |
-| Owner           | Persistent, encrypted, 10 session cap                                             |
+| Owner           | Persistent, encrypted, 30 session cap                                             |
 | Message limit   | 100 per session                                                                   |
 | Image input     | File picker + clipboard paste                                                     |
 | LLM routing     | Owner (local or deployed): Gemini/Groq chain with auto key rotation, falls back to the public Groq key when no owner key works. Others: public Groq key |
 
 #### API Routes
 
-| Route                           | Method | Auth  | Description                                            |
-| ------------------------------- | ------ | ----- | ------------------------------------------------------ |
-| /api/chat                       | POST   | None  | Stream LLM response, rate limited (60/min/IP)          |
-| /api/chat/models                | GET    | None  | Available models                                       |
-| /api/chat/sessions              | GET    | None  | Owner: last 10. Unauthenticated: sessions by hashed IP |
-| /api/chat/sessions              | POST   | None  | Create session                                         |
-| /api/chat/sessions/:id          | GET    | None  | Owner: decrypted. Unauthenticated: if IP matches       |
-| /api/chat/sessions/:id          | DELETE | Owner | Delete session                                         |
-| /api/chat/sessions/:id/messages | POST   | None  | Append message                                         |
+| Route                              | Method | Auth  | Description                               |
+| ---------------------------------- | ------ | ----- | ----------------------------------------- |
+| /api/chatbot                       | POST   | None  | Stream LLM response, rate limited (60/min/IP) |
+| /api/chatbot/models                | GET    | None  | Available models                          |
+| /api/chatbot/sessions              | GET    | None  | List own sessions, owner last 30          |
+| /api/chatbot/sessions              | POST   | None  | Create session                            |
+| /api/chatbot/sessions/:id          | GET    | None  | Get own session, owner decrypted          |
+| /api/chatbot/sessions/:id          | DELETE | None  | Delete session                            |
+| /api/chatbot/sessions/:id/messages | POST   | None  | Append message, 100 per session           |
 
 #### Database Schema
 
@@ -229,26 +230,27 @@ Owner data is encrypted at rest. Raw IPs are never stored, SHA-256 hash used as 
 
 #### API Routes
 
-| Route              | Method | Auth | Description                                                        |
-| ------------------ | ------ | ---- | ------------------------------------------------------------------ |
-| /api/applier       | POST   | None | Write file to repo, LOCAL only, extension allowlist, runs Prettier |
-| /api/briefer/files | GET    | None | Return repo list (shared with Code Briefer)                        |
+| Route                           | Method | Auth | Description                                    |
+| ------------------------------- | ------ | ---- | ---------------------------------------------- |
+| /api/code-applier/backup        | POST   | None | Back up and write a file, run Prettier         |
+| /api/code-applier/backups       | GET    | None | List saved backups                             |
+| /api/code-applier/check-folders | POST   | None | Check folders for a repo                       |
+| /api/code-applier/delete-zip    | DELETE | None | Delete an uploaded zip                         |
+| /api/code-applier/revert        | POST   | None | Revert a file from its backup                  |
 
 ---
 
 ### 5.5 Arithmetic Puzzle Generator
 
-| Attribute    | Detail                                                                          |
-| ------------ | ------------------------------------------------------------------------------- |
-| Purpose      | Generate printable arithmetic crossword puzzles with branching equation chains  |
-| Generation   | Pure client-side; no AI needed                                                  |
-| Structure    | DAG (branching equation tree); each node can spawn horizontal + vertical chains |
-| Grid         | Every cell is a number, operator, `=`, or empty; all occupy individual cells    |
-| Hidden cells | Mix of hidden numbers and operators; `=` signs always visible                   |
-| Difficulty   | Easy ~30% hidden, Medium ~50%, Hard ~70%                                        |
-| Solvability  | Unique solution guaranteed via constraint propagation check after each hide     |
-| PDF          | pdfkit server-side; A4, grid lines shown, answer key on page 2                  |
-| History      | Full puzzle JSON saved; re-downloadable from history page                       |
+| Attribute    | Detail                                                                       |
+| ------------ | ---------------------------------------------------------------------------- |
+| Purpose      | Generate printable arithmetic crossword puzzles with unique answers          |
+| Generation   | Pure client-side; no AI needed                                               |
+| Grid         | Every cell is a number, operator, `=`, or empty; all occupy individual cells  |
+| Hidden cells | Configurable share of numbers and operators; `=` signs always visible        |
+| Solvability  | Hidden cells are revealed until exactly one solution remains                 |
+| PDF          | pdf-lib server-side; A4, grid lines shown, answer key on page 2              |
+| History      | Full puzzle JSON saved; re-downloadable from history page                    |
 
 #### Options
 
@@ -257,20 +259,19 @@ Owner data is encrypted at rest. Raw IPs are never stored, SHA-256 hash used as 
 | Operators           | +, -, ×, ÷ (multi-select)     |
 | Number range        | Min / Max integer             |
 | Allow negatives     | Toggle                        |
-| Chain depth         | 1–5 levels                    |
-| Difficulty          | Easy / Medium / Hard          |
-| Puzzles to generate | 1–20                          |
+| Equations per grid  | 10–60                         |
+| Hidden cells        | 10–70% (step 5)               |
+| Hide targets        | Number / Operator             |
+| Puzzles to generate | 1–100                         |
 | PDFs to download    | 1–N (up to puzzles generated) |
 
 #### API Routes
 
-| Route                               | Method | Auth  | Description                   |
-| ----------------------------------- | ------ | ----- | ----------------------------- |
-| /api/arithmetic-puzzle/sessions     | GET    | None  | List sessions (IP-scoped)     |
-| /api/arithmetic-puzzle/sessions     | POST   | None  | Save session                  |
-| /api/arithmetic-puzzle/sessions/:id | GET    | None  | Get single session            |
-| /api/arithmetic-puzzle/sessions/:id | DELETE | Owner | Delete session                |
-| /api/arithmetic-puzzle/pdf          | POST   | None  | Generate PDF from puzzle data |
+| Route                           | Method | Auth  | Description                   |
+| ------------------------------- | ------ | ----- | ----------------------------- |
+| /api/arithmetic-puzzle/sessions | GET    | None  | List own saved sessions       |
+| /api/arithmetic-puzzle/sessions | POST   | None  | Save session                  |
+| /api/arithmetic-puzzle/pdf      | POST   | None  | Generate PDF from puzzle data |
 
 #### Database Schema
 
@@ -288,7 +289,7 @@ Owner data is encrypted at rest. Raw IPs are never stored, SHA-256 hash used as 
 | Words     | AI-generated via Groq (llama-3.3-70b-versatile), prompted for Bahasa Indonesia |
 | Placement | Backtracking algorithm; H + V + diagonal (↘); zero overlap guaranteed          |
 | Fill      | Remaining cells filled with random uppercase letters                           |
-| PDF       | pdfkit server-side; A4, no grid lines, word list below, answer key on page 2   |
+| PDF       | pdf-lib server-side; A4, no grid lines, word list below, answer key on page 2  |
 | History   | Full puzzle JSON saved; re-downloadable from history page                      |
 
 #### Options
@@ -303,14 +304,12 @@ Owner data is encrypted at rest. Raw IPs are never stored, SHA-256 hash used as 
 
 #### API Routes
 
-| Route                         | Method | Auth  | Description                   |
-| ----------------------------- | ------ | ----- | ----------------------------- |
-| /api/word-search/generate     | POST   | None  | Generate words via Groq       |
-| /api/word-search/sessions     | GET    | None  | List sessions (IP-scoped)     |
-| /api/word-search/sessions     | POST   | None  | Save session                  |
-| /api/word-search/sessions/:id | GET    | None  | Get single session            |
-| /api/word-search/sessions/:id | DELETE | Owner | Delete session                |
-| /api/word-search/pdf          | POST   | None  | Generate PDF from puzzle data |
+| Route                     | Method | Auth  | Description                   |
+| ------------------------- | ------ | ----- | ----------------------------- |
+| /api/word-search/generate | POST   | None  | Generate words via Groq       |
+| /api/word-search/sessions | GET    | None  | List own saved sessions       |
+| /api/word-search/sessions | POST   | None  | Save session                  |
+| /api/word-search/pdf      | POST   | None  | Generate PDF from puzzle data |
 
 #### Database Schema
 
@@ -320,9 +319,23 @@ Owner data is encrypted at rest. Raw IPs are never stored, SHA-256 hash used as 
 
 ---
 
-### 5.7 (Planned) AI Crossword — Bahasa Indonesia
+### 5.7 AI Crossword (Bahasa Indonesia)
 
-See `README-crossword.md` for full design notes.
+| Attribute | Detail                                                          |
+| --------- | --------------------------------------------------------------- |
+| Purpose   | Printable Indonesian crosswords by topic, difficulty, word count |
+| Words     | LLM writes words and clues, greedy layout places them on a grid |
+| Review    | Words missed in a puzzle come back after 7 days                 |
+| PDF       | pdf-lib server-side, answer key included                        |
+
+#### API Routes
+
+| Route                   | Method | Auth | Description                                         |
+| ----------------------- | ------ | ---- | --------------------------------------------------- |
+| /api/crosswords/generate | POST  | None | Words and clues via LLM, rate limited (30/min/IP)   |
+| /api/crosswords/review  | POST   | None | Save missed words for review, rate limited (30/min/IP) |
+| /api/crosswords/review  | PATCH  | None | Mark review words done once placed in a puzzle      |
+| /api/crosswords/pdf     | POST   | None | Generate PDF with answer key, max 20 puzzles        |
 
 ---
 
@@ -334,7 +347,7 @@ See `README-crossword.md` for full design notes.
 | News      | The Conversation Atom feed (ID or global EN), random pick from the 15 latest articles, first paragraphs  |
 | Bible     | bolls.life public API, TB (ID) or WEB (EN); random verse window grouped into paragraphs of about 4 verses |
 | Text      | Plain paragraphs, no numbering, at least 2 paragraphs per text                                           |
-| Questions | Up to 10 per text, LLM-written, 5 options (A-E), answers must be provable from the text, trimmed to fit   |
+| Questions | 10 per text, LLM-written, 5 options (A-E), answers must be provable from the text, trimmed to fit        |
 | Pool      | Question patterns taken from PRISMA UTBK PPU, PBM, and Literasi Bahasa Inggris packets                   |
 | Output    | PDF: each text starts a new page, max 2 pages per text, questions numbered across texts, answer key at end |
 | History   | Each text saved with its questions; re-download as PDF                                                   |
@@ -378,13 +391,11 @@ form or `?`.
 
 | Route                          | Method | Auth  | Description                               |
 | ------------------------------ | ------ | ----- | ----------------------------------------- |
-| /api/reading-quiz/text         | POST   | None  | Fetch a news article or Bible passage     |
-| /api/reading-quiz/quiz         | POST   | None  | Generate 5 questions for the text via LLM |
-| /api/reading-quiz/pdf          | POST   | None  | Render texts + questions + key as PDF     |
-| /api/reading-quiz/sessions     | GET    | None  | List saved texts (IP-scoped)              |
-| /api/reading-quiz/sessions     | POST   | None  | Save a text with its questions            |
-| /api/reading-quiz/sessions/:id | GET    | None  | Get single text                           |
-| /api/reading-quiz/sessions/:id | DELETE | Owner | Delete text                               |
+| /api/reading-quiz/text     | POST   | None  | Fetch a news article or Bible passage     |
+| /api/reading-quiz/quiz     | POST   | None  | Generate 10 questions for the text via LLM |
+| /api/reading-quiz/pdf      | POST   | None  | Render texts + questions + key as PDF     |
+| /api/reading-quiz/sessions | GET    | None  | List own saved texts                      |
+| /api/reading-quiz/sessions | POST   | None  | Save a text with its questions            |
 
 #### Database Schema
 
@@ -415,7 +426,7 @@ npm install
 
 Run `scripts/setup-db.sql` in the Neon SQL editor.
 
-The arithmetic puzzle and word search tables are created automatically on first use via `CREATE TABLE IF NOT EXISTS` in their respective API routes. No manual SQL needed for those.
+All tables are created by `scripts/setup-db.sql`. API routes no longer create tables on first use.
 
 ### 3. Environment variables
 
@@ -423,7 +434,6 @@ Create a `.env.local` file:
 
 ```env
 PORT=
-PDFKIT_FONT_DIR=path/to/riko-tool-box/node_modules/pdfkit/js/data
 
 # Database
 NEON_DATABASE_URL=postgresql://...
@@ -503,6 +513,13 @@ Copy `config/repos.config.json.example` to `config/repos.config.json`:
 npm run dev
 ```
 
+Checks:
+
+```bash
+npm test
+npm run lint
+```
+
 Open [http://localhost:3000](http://localhost:3000).
 
 ---
@@ -522,10 +539,10 @@ Open [http://localhost:3000](http://localhost:3000).
 | Reading Quiz (news + Bible, ID/EN)      | Complete |
 | Code Briefer (hosted mode, file upload) | Planned  |
 | JSON Table Viewer                       | Planned  |
-| AI Crossword (Bahasa Indonesia)         | Planned  |
+| AI Crossword (Bahasa Indonesia)         | Complete |
 | Homepage + Timeline polish              | Planned  |
 | Hololive Analytics Dashboard            | Planned  |
 
 ---
 
-_— End of Document,_
+_End of Document._

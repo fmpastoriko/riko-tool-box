@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import { requireLocal } from "@/lib/localGuard";
+import { isRepoAllowed } from "@/lib/repos";
 import { internalError } from "@/lib/apiUtils";
 import {
-  BACKUP_DIR,
+  repoBackupDir,
   MAX_BACKUPS_PER_FILE,
   BackupSource,
   BackupEntry,
@@ -30,16 +31,25 @@ function walkBackups(dir: string, baseDir: string): BackupEntry[] {
   return results;
 }
 
-export async function GET() {
-  const guard = requireLocal();
+export async function GET(req: NextRequest) {
+  const guard = requireLocal(req);
   if (guard) return guard;
 
+  const repoPath = req.nextUrl.searchParams.get("repoPath");
+  if (!repoPath) {
+    return NextResponse.json({ error: "repoPath required" }, { status: 400 });
+  }
+  if (!isRepoAllowed(repoPath)) {
+    return NextResponse.json({ error: "Repo not in allowlist" }, { status: 403 });
+  }
+
   try {
-    if (!fs.existsSync(BACKUP_DIR)) {
+    const dir = repoBackupDir(repoPath);
+    if (!fs.existsSync(dir)) {
       return NextResponse.json({ backups: [] });
     }
 
-    const backups = walkBackups(BACKUP_DIR, BACKUP_DIR);
+    const backups = walkBackups(dir, dir);
     backups.sort((a, b) => b.timestamp - a.timestamp);
 
     const perFile = new Map<string, BackupEntry[]>();

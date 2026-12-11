@@ -1,12 +1,10 @@
 export const LAST_REPO_KEY = "codeBriefer_lastRepo";
 
-function getDraftKey() {
-  return "codeBriefer_draft";
-}
+const DRAFT_KEY = "codeBriefer_draft";
 
 export function loadDraft(): Record<string, unknown> | null {
   try {
-    const raw = localStorage.getItem(getDraftKey());
+    const raw = localStorage.getItem(DRAFT_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -15,12 +13,12 @@ export function loadDraft(): Record<string, unknown> | null {
 
 export function saveDraft(data: object): void {
   try {
-    localStorage.setItem(getDraftKey(), JSON.stringify(data));
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(data));
   } catch {}
 }
 
 export function clearDraft(): void {
   try {
-    localStorage.removeItem(getDraftKey());
+    localStorage.removeItem(DRAFT_KEY);
   } catch {}
 }

@@ -8,7 +8,7 @@ const ALLOWED_DIR = process.env.DOWNLOADS_DIR ?? "/home/hana/Downloads";
 const SAFE_FILENAME_RE = /^[a-zA-Z0-9_.!@#()-]+$/;
 
 export async function DELETE(req: NextRequest) {
-  const guard = requireLocal();
+  const guard = requireLocal(req);
   if (guard) return guard;
 
   try {

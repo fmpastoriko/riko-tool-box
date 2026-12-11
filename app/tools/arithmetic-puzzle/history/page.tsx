@@ -11,7 +11,6 @@ interface Session {
   options_json: string;
   puzzles_json: string;
   created_at: string;
-  is_own: boolean;
 }
 
 export default function ArithmeticPuzzleHistoryPage() {
@@ -48,14 +47,14 @@ export default function ArithmeticPuzzleHistoryPage() {
         return (
           <>
             <StatusBadge variant="accent">
-              {opts.count} puzzle{opts.count !== 1 ? "s" : ""} ·{" "}
-              {opts.difficulty}
+              {opts.count} puzzle{opts.count !== 1 ? "s" : ""} · hide{" "}
+              {opts.hidePercentage}%
             </StatusBadge>
             <MonoText color="muted" className="ml-auto">
               ops {opts.operators?.join("") ?? ""}
             </MonoText>
             <MonoText color="secondary">
-              · hide {opts.hideType ?? "operator"}
+              · {(opts.hideTargets ?? []).join(" + ")}
             </MonoText>
           </>
         );

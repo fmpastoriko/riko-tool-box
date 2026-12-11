@@ -13,10 +13,10 @@ import {
 } from "@/config/readingQuiz";
 import {
   decodeEntities,
-  shuffle,
   stripMarkup,
   type Reading,
 } from "@/lib/readingQuiz";
+import { shuffle } from "@/lib/shuffle";
 
 interface FeedEntry {
   title: string;

@@ -8,7 +8,7 @@ import { runPrettier } from "@/lib/prettierFile";
 import { createBackup, BackupSource } from "@/lib/backupUtils";
 
 export async function POST(req: NextRequest) {
-  const guard = requireLocal();
+  const guard = requireLocal(req);
   if (guard) return guard;
 
   try {
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     const { abs } = validated;
 
     const src: BackupSource = source === "cb" ? "cb" : "ca";
-    const backupPath = createBackup(abs, filePath, src);
+    const backupPath = createBackup(abs, repoPath, filePath, src);
 
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, content, "utf-8");

@@ -7,7 +7,13 @@ import {
   type PDFPage,
   type RGB,
 } from "pdf-lib";
-import { MAX_PAGES_PER_TEXT, MAX_TEXTS, type Lang } from "@/config/readingQuiz";
+import {
+  MAX_PAGES_PER_TEXT,
+  MAX_TEXTS,
+  OPTIONS_PER_QUESTION,
+  QUESTION_COUNT,
+  type Lang,
+} from "@/config/readingQuiz";
 import type { ReadingQuiz } from "@/lib/readingQuiz";
 import { sendPdfResponse } from "@/lib/pdfUtils";
 import { A4_W, A4_H, MARGIN, wrapText } from "@/lib/pdfLayout";
@@ -234,16 +240,31 @@ function isQuiz(value: unknown): value is ReadingQuiz {
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const { puzzles } = body as { puzzles: unknown[] };
+  const raw = await req.text();
+  if (Buffer.byteLength(raw, "utf8") > 500000) {
+    return NextResponse.json(
+      { error: "Request body too large" },
+      { status: 413 },
+    );
+  }
 
-  if (
-    !Array.isArray(puzzles) ||
-    puzzles.length === 0 ||
-    puzzles.length > MAX_TEXTS ||
-    !puzzles.every(isQuiz)
-  ) {
+  const body = JSON.parse(raw) as { puzzles?: unknown[] };
+  const puzzles = body.puzzles;
+
+  if (!Array.isArray(puzzles) || puzzles.length === 0 || !puzzles.every(isQuiz)) {
     return NextResponse.json({ error: "Invalid quizzes" }, { status: 400 });
+  }
+  if (
+    puzzles.length > MAX_TEXTS ||
+    puzzles.some(
+      (quiz) =>
+        quiz.questions.length > QUESTION_COUNT ||
+        quiz.questions.some(
+          (question) => question.options.length > OPTIONS_PER_QUESTION,
+        ),
+    )
+  ) {
+    return NextResponse.json({ error: "Too many items" }, { status: 400 });
   }
 
   const pdfDoc = await PDFDocument.create();

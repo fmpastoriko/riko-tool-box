@@ -22,7 +22,6 @@ interface Session {
   passage_text: string;
   questions_json: string;
   created_at: string;
-  is_own: boolean;
 }
 
 const OPTION_LABELS = ["A", "B", "C", "D", "E"];

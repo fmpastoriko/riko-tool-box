@@ -16,10 +16,14 @@ CREATE TABLE IF NOT EXISTS prompt_templates (
   id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
   label       TEXT        NOT NULL,
   body        TEXT        NOT NULL,
+  type        TEXT,
   used_count  INTEGER     NOT NULL DEFAULT 0,
   sort_order  INTEGER     NOT NULL DEFAULT 0,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE prompt_templates ADD COLUMN IF NOT EXISTS type TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_prompt_templates_label ON prompt_templates (label);
 
 CREATE INDEX IF NOT EXISTS idx_prompt_templates_used ON prompt_templates (used_count DESC, sort_order ASC);
 
@@ -37,7 +41,7 @@ INSERT INTO prompt_templates (label, body, sort_order) VALUES
   ('Concurrency', 'Identify race conditions, deadlocks, and thread safety problems',                                      11),
   ('Complexity',  'Identify O(N²) or worse operations and suggest better alternatives',                                   12),
   ('Docs',        'Write documentation',                                                                                   13)
-ON CONFLICT DO NOTHING;
+ON CONFLICT (label) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS context_sessions (
   id                UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -115,3 +119,54 @@ CREATE TABLE IF NOT EXISTS llm_exhaustion (
 );
 
 CREATE INDEX IF NOT EXISTS idx_llm_exhaustion_exhausted_at ON llm_exhaustion (exhausted_at DESC);
+
+CREATE TABLE IF NOT EXISTS arithmetic_puzzle_sessions (
+  id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  options_json  TEXT        NOT NULL,
+  puzzles_json  TEXT        NOT NULL,
+  hashed_ip     TEXT,
+  user_id       TEXT,
+  created_at    TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS word_search_sessions (
+  id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  topic         TEXT        NOT NULL,
+  options_json  TEXT        NOT NULL,
+  puzzles_json  TEXT        NOT NULL,
+  hashed_ip     TEXT,
+  user_id       TEXT,
+  created_at    TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS tts_sessions (
+  id                 UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  topic              TEXT        NOT NULL,
+  difficulty         TEXT        NOT NULL,
+  words_json         TEXT        NOT NULL,
+  hashed_ip          TEXT,
+  user_id            TEXT,
+  created_at         TIMESTAMPTZ DEFAULT NOW(),
+  user_session_index INT
+);
+
+CREATE TABLE IF NOT EXISTS tts_review_queue (
+  id                      UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id                 TEXT        NOT NULL,
+  word                    TEXT        NOT NULL,
+  clue                    TEXT        NOT NULL,
+  marked_at_session_count INT         NOT NULL DEFAULT 0,
+  shown_count             INT         NOT NULL DEFAULT 0,
+  completed               BOOLEAN     NOT NULL DEFAULT FALSE,
+  created_at              TIMESTAMPTZ DEFAULT NOW(),
+  crossword_id            INT,
+  due_at                  TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_comparisons_user_created ON comparisons (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_context_sessions_user_created ON context_sessions (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_arithmetic_puzzle_sessions_user_created ON arithmetic_puzzle_sessions (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_word_search_sessions_user_created ON word_search_sessions (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reading_quiz_sessions_user_created ON reading_quiz_sessions (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tts_sessions_user_created ON tts_sessions (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tts_review_queue_user_created ON tts_review_queue (user_id, created_at DESC);

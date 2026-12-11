@@ -10,7 +10,6 @@ interface Session {
   files_selected: string | string[];
   created_at: string;
   text_output?: string | null;
-  is_own: boolean;
 }
 
 export default function CodeBrieferHistoryPage() {

@@ -43,13 +43,6 @@ interface FormState {
   count: number;
   hideTargets: HideTarget[];
 }
-interface Session {
-  id: string;
-  options_json: string;
-  puzzles_json: string;
-  created_at: string;
-  is_own: boolean;
-}
 export default function ArithmeticPuzzlePage() {
   const [form, setForm] = useState<FormState>({
     operators: ["+", "-", "*"],
@@ -155,13 +148,12 @@ export default function ArithmeticPuzzlePage() {
         "/api/arithmetic-puzzle/pdf",
         "arithmetic-puzzle.pdf",
       );
-      await updatePdfPreview(puzzles);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Download failed.");
     } finally {
       setDownloading(false);
     }
-  }, [puzzles, updatePdfPreview]);
+  }, [puzzles]);
   const current = puzzles[currentIndex];
   return (
     <div className="flex flex-col gap-4 h-full min-h-0">

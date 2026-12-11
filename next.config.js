@@ -1,10 +1,10 @@
 import path from "path";
 
-/** @type {import('next').NextConfig} */
 const nextConfig = {
-  turbo: {
+  turbopack: {
     root: path.dirname(new URL(import.meta.url).pathname),
   },
+  agentRules: false,
 };
 
 export default nextConfig;

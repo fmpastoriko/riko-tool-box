@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateText } from "@/lib/llm";
 import { getServerRole, isOwnerRole } from "@/lib/session";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { parseJsonArray } from "@/lib/llmJson";
 
 export async function POST(req: NextRequest) {
   const limit = checkRateLimit(req, 30);
@@ -11,7 +12,14 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const { topic, count } = body as { topic: string; count: number };
 
-  if (!topic || !count || count < 1 || count > 30) {
+  if (
+    typeof topic !== "string" ||
+    topic.length < 1 ||
+    topic.length > 100 ||
+    !Number.isInteger(count) ||
+    count < 3 ||
+    count > 25
+  ) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
 
@@ -33,13 +41,14 @@ Example output format: ["KUCING","ANJING","BURUNG","IKAN","GAJAH"]`;
 
   try {
     const { text } = await generateText(prompt, owner);
-    const clean = text.replace(/```json|```/g, "").trim();
-    const words = JSON.parse(clean) as string[];
-
-    if (!Array.isArray(words)) throw new Error("Not an array");
+    const words = parseJsonArray(text);
+    if (!words) throw new Error("No JSON array");
 
     const filtered = words
-      .filter((w) => typeof w === "string" && w.length >= 3 && w.length <= 20)
+      .filter(
+        (w): w is string =>
+          typeof w === "string" && w.length >= 3 && w.length <= 20,
+      )
       .map((w) => w.toUpperCase().replace(/\s/g, ""))
       .slice(0, count);
 

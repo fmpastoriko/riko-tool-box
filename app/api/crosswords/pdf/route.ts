@@ -257,8 +257,11 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const { puzzles } = body as { puzzles: CrosswordPuzzle[] };
 
-  if (!puzzles || puzzles.length === 0) {
+  if (!Array.isArray(puzzles) || puzzles.length === 0) {
     return NextResponse.json({ error: "No puzzles provided" }, { status: 400 });
+  }
+  if (puzzles.length > 20) {
+    return NextResponse.json({ error: "Too many items" }, { status: 400 });
   }
 
   const pdfDoc = await PDFDocument.create();

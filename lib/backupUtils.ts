@@ -1,8 +1,16 @@
 import fs from "fs";
 import path from "path";
+import { createHash } from "crypto";
 
 export const BACKUP_DIR = "/tmp/code-backup";
 export const MAX_BACKUPS_PER_FILE = 10;
+
+export function repoBackupDir(repoPath: string): string {
+  return path.join(
+    BACKUP_DIR,
+    createHash("sha1").update(repoPath).digest("hex").slice(0, 12),
+  );
+}
 
 export type BackupSource = "ca" | "cb";
 
@@ -38,12 +46,13 @@ export function pruneOldBackups(fileDir: string): void {
 
 export function createBackup(
   abs: string,
+  repoPath: string,
   filePath: string,
   source: BackupSource = "ca",
 ): string | null {
   try {
     if (!fs.existsSync(abs)) return null;
-    const fileDir = path.join(BACKUP_DIR, filePath);
+    const fileDir = path.join(repoBackupDir(repoPath), filePath);
     fs.mkdirSync(fileDir, { recursive: true });
     const timestamp = Date.now();
     const backupPath = path.join(fileDir, `${timestamp}_${source}`);

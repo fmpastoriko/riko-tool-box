@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { streamChat } from "@/lib/llm";
 import { getServerRole, isOwnerRole } from "@/lib/session";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { REVIEW_REMINDER } from "@/lib/briefer/llmPrompts";
 
 const MAX_MESSAGES = 50;
 const MAX_MESSAGE_CONTENT_BYTES = 5000 * 1024;
@@ -53,7 +54,6 @@ export async function POST(req: NextRequest) {
   const role = await getServerRole();
   const owner = isOwnerRole(role);
 
-  const REVIEW_REMINDER = "REVIEW YOUR OUTPUT FIRST BEFORE PRESENTING IT TO ME";
   const hasSystem = messages.some((m) => m.role === "system");
   const finalMessages: Message[] = hasSystem
     ? messages.map((m) =>

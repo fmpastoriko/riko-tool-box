@@ -38,11 +38,42 @@ function getChainForTokens(tokenCount: number): ModelConfig[] {
     : CHAIN_OVER_THRESHOLD;
 }
 
+class RateLimitError extends Error {
+  daily: boolean;
+
+  constructor(daily: boolean) {
+    super("Rate limited");
+    this.name = "RateLimitError";
+    this.daily = daily;
+  }
+}
+
+async function rateLimitError(res: Response): Promise<RateLimitError> {
+  const text = await res.text();
+  return new RateLimitError(
+    /per day|perday|daily|\bTPD\b|\bRPD\b/i.test(text),
+  );
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  ms = 30_000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function geminiStreamRequest(
   model: string,
   apiKey: string,
   messages: ChatMessage[],
-): Promise<ReadableStream<Uint8Array> | null> {
+): Promise<ReadableStream<Uint8Array>> {
   const contents = messages
     .filter((m) => m.role !== "system")
     .map((m) => ({
@@ -74,7 +105,7 @@ async function geminiStreamRequest(
     };
   }
 
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`,
     {
       method: "POST",
@@ -83,7 +114,7 @@ async function geminiStreamRequest(
     },
   );
 
-  if (res.status === 429) return null;
+  if (res.status === 429) throw await rateLimitError(res);
   if (!res.ok || !res.body) throw new Error(`Gemini error ${res.status}`);
 
   const encoder = new TextEncoder();
@@ -114,6 +145,9 @@ async function geminiStreamRequest(
       }
       controller.close();
     },
+    cancel() {
+      return reader.cancel();
+    },
   });
 }
 
@@ -121,8 +155,8 @@ async function geminiGenerateText(
   model: string,
   apiKey: string,
   prompt: string,
-): Promise<string | null> {
-  const res = await fetch(
+): Promise<string> {
+  const res = await fetchWithTimeout(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
     {
       method: "POST",
@@ -132,7 +166,7 @@ async function geminiGenerateText(
       }),
     },
   );
-  if (res.status === 429) return null;
+  if (res.status === 429) throw await rateLimitError(res);
   if (!res.ok) throw new Error(`Gemini error ${res.status}`);
   const data = await res.json();
   return data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
@@ -142,17 +176,20 @@ async function groqStreamRequest(
   model: string,
   apiKey: string,
   messages: ChatMessage[],
-): Promise<ReadableStream<Uint8Array> | null> {
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
+): Promise<ReadableStream<Uint8Array>> {
+  const res = await fetchWithTimeout(
+    "https://api.groq.com/openai/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({ model, messages, stream: true }),
     },
-    body: JSON.stringify({ model, messages, stream: true }),
-  });
+  );
 
-  if (res.status === 429) return null;
+  if (res.status === 429) throw await rateLimitError(res);
   if (!res.ok || !res.body) throw new Error(`Groq error ${res.status}`);
 
   const encoder = new TextEncoder();
@@ -182,6 +219,9 @@ async function groqStreamRequest(
       }
       controller.close();
     },
+    cancel() {
+      return reader.cancel();
+    },
   });
 }
 
@@ -189,20 +229,23 @@ async function groqGenerateText(
   model: string,
   apiKey: string,
   prompt: string,
-): Promise<string | null> {
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
+): Promise<string> {
+  const res = await fetchWithTimeout(
+    "https://api.groq.com/openai/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "user", content: prompt }],
+        stream: false,
+      }),
     },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: "user", content: prompt }],
-      stream: false,
-    }),
-  });
-  if (res.status === 429) return null;
+  );
+  if (res.status === 429) throw await rateLimitError(res);
   if (!res.ok) throw new Error(`Groq error ${res.status}`);
   const data = await res.json();
   return data?.choices?.[0]?.message?.content ?? "";
@@ -213,7 +256,7 @@ async function tryChain(
   fn: (
     config: ModelConfig,
     key: string,
-  ) => Promise<ReadableStream<Uint8Array> | string | null>,
+  ) => Promise<ReadableStream<Uint8Array> | string>,
 ): Promise<{
   result: ReadableStream<Uint8Array> | string;
   modelUsed: string;
@@ -226,12 +269,12 @@ async function tryChain(
       if (exhausted.has(i)) continue;
       try {
         const result = await fn(config, keys[i]);
-        if (result === null) {
-          await markKeyExhausted(config.model, i);
-          continue;
-        }
         return { result, modelUsed: config.model };
-      } catch {}
+      } catch (e) {
+        if (e instanceof RateLimitError && e.daily) {
+          await markKeyExhausted(config.model, i);
+        }
+      }
     }
   }
   return null;
@@ -241,7 +284,7 @@ function dispatchStream(
   config: ModelConfig,
   key: string,
   messages: ChatMessage[],
-): Promise<ReadableStream<Uint8Array> | null> {
+): Promise<ReadableStream<Uint8Array>> {
   if (config.provider === "gemini")
     return geminiStreamRequest(config.model, key, messages);
   return groqStreamRequest(config.model, key, messages);
@@ -251,7 +294,7 @@ function dispatchText(
   config: ModelConfig,
   key: string,
   prompt: string,
-): Promise<string | null> {
+): Promise<string> {
   if (config.provider === "gemini")
     return geminiGenerateText(config.model, key, prompt);
   return groqGenerateText(config.model, key, prompt);
@@ -288,8 +331,13 @@ export async function streamChat(
 
   const publicKey = process.env.GROQ_API_KEY_PUBLIC;
   if (!publicKey) throw new Error("No models available");
-  const stream = await groqStreamRequest(PUBLIC_GROQ_MODEL, publicKey, messages);
-  if (!stream) throw new Error("No models available");
+  let stream: ReadableStream<Uint8Array>;
+  try {
+    stream = await groqStreamRequest(PUBLIC_GROQ_MODEL, publicKey, messages);
+  } catch (e) {
+    if (e instanceof RateLimitError) throw new Error("No models available");
+    throw e;
+  }
   return { stream, modelUsed: PUBLIC_GROQ_MODEL };
 }
 
@@ -308,7 +356,12 @@ export async function generateText(
 
   const publicKey = process.env.GROQ_API_KEY_PUBLIC;
   if (!publicKey) throw new Error("No models available");
-  const text = await groqGenerateText(PUBLIC_GROQ_MODEL, publicKey, prompt);
-  if (text === null) throw new Error("No models available");
+  let text: string;
+  try {
+    text = await groqGenerateText(PUBLIC_GROQ_MODEL, publicKey, prompt);
+  } catch (e) {
+    if (e instanceof RateLimitError) throw new Error("No models available");
+    throw e;
+  }
   return { text, modelUsed: PUBLIC_GROQ_MODEL };
 }

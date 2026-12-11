@@ -7,6 +7,7 @@ import { TOOLS_CONFIG } from "@/config/tools";
 import Slider from "@/components/Slider";
 import PuzzleNavigation from "@/components/PuzzleNavigation";
 import { downloadPdf } from "@/lib/downloadPdf";
+import { postJsonWithRetry } from "@/lib/fetchRetry";
 import HistoryButton from "@/components/HistoryButton";
 import Card from "@/components/Card";
 import EmptyState from "@/components/EmptyState";
@@ -15,14 +16,6 @@ const TOPIC_KEY = "word-search-topic";
 const toolConfig = TOOLS_CONFIG.find((t) => t.href === "/tools/word-search")!;
 const GENERATE_TIMEOUT_MS = 5000;
 const MAX_RETRIES = 5;
-interface Session {
-  id: string;
-  topic: string;
-  options_json: string;
-  puzzles_json: string;
-  created_at: string;
-  is_own: boolean;
-}
 export default function WordSearchPage() {
   const [topic, setTopic] = useState(() => {
     if (typeof window !== "undefined")
@@ -77,23 +70,23 @@ export default function WordSearchPage() {
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    let attempts = 0;
     let lastError = "";
-    while (attempts < MAX_RETRIES) {
-      if (controller.signal.aborted) break;
-      const timeoutId = setTimeout(
-        () => controller.abort(),
-        GENERATE_TIMEOUT_MS * (attempts + 1),
-      );
-      try {
-        const res = await fetch("/api/word-search/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ topic: topic.trim(), count: wordCount }),
+    try {
+      const res = await postJsonWithRetry(
+        "/api/word-search/generate",
+        { topic: topic.trim(), count: wordCount },
+        {
+          timeoutMs: GENERATE_TIMEOUT_MS,
+          retries: MAX_RETRIES,
           signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-        if (!res.ok) throw new Error("Word generation failed");
+          onRetry: (attempt) => setRetryCount(attempt),
+        },
+      );
+      if (!res) {
+        lastError = "Generation timed out after 5 retries. Please try again.";
+      } else if (!res.ok) {
+        lastError = "Word generation failed";
+      } else {
         const data = await res.json();
         const words: string[] = data.words;
         if (!words || words.length === 0) throw new Error("No words returned");
@@ -126,23 +119,9 @@ export default function WordSearchPage() {
         setLoadingWords(false);
         abortRef.current = null;
         return;
-      } catch (e: unknown) {
-        clearTimeout(timeoutId);
-        if (e instanceof Error && e.name === "AbortError") {
-          attempts++;
-          setRetryCount(attempts);
-          if (attempts >= MAX_RETRIES) {
-            lastError =
-              "Generation timed out after 5 retries. Please try again.";
-            break;
-          }
-          const newController = new AbortController();
-          abortRef.current = newController;
-          continue;
-        }
-        lastError = e instanceof Error ? e.message : "Generation failed.";
-        break;
       }
+    } catch (e: unknown) {
+      lastError = e instanceof Error ? e.message : "Generation failed.";
     }
     setError(lastError || "Generation failed.");
     setLoadingWords(false);
@@ -153,13 +132,12 @@ export default function WordSearchPage() {
     setDownloading(true);
     try {
       await downloadPdf(puzzles, "/api/word-search/pdf", "word-search.pdf");
-      await updatePdfPreview(puzzles);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Download failed.");
     } finally {
       setDownloading(false);
     }
-  }, [puzzles, updatePdfPreview]);
+  }, [puzzles]);
   const current = puzzles[currentIndex];
   return (
     <div className="flex flex-col gap-4 h-full min-h-0">

@@ -6,7 +6,7 @@ import { isRepoAllowed } from "@/lib/repos";
 import { internalError } from "@/lib/apiUtils";
 
 export async function POST(req: NextRequest) {
-  const guard = requireLocal();
+  const guard = requireLocal(req);
   if (guard) return guard;
 
   try {

@@ -3,9 +3,12 @@ import { generateText } from "@/lib/llm";
 import { getRequestContext } from "@/lib/requestContext";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { internalError } from "@/lib/apiUtils";
+import { estimateTokens } from "@/lib/fileUtils";
+import { parseJsonArray } from "@/lib/llmJson";
+import { LLM_TOKEN_LIMIT } from "@/config/llm";
 
 const MAX_FILES = 300;
-const MAX_PROMPT_BYTES = 100 * 1024 * 1024;
+const MAX_PROMPT_BYTES = 5 * 1024 * 1024;
 
 type FileEntry = { path: string; content: string };
 
@@ -64,37 +67,31 @@ Reply with only a JSON array of file paths. Example: ["app/tools/text-compare/pa
     return [];
   }
 
-  const fenceMatch = raw.match(/```(?:json)?\s*(\[[\s\S]*?\])\s*```/);
-  const bareMatch = raw.match(/\[[\s\S]*?\]/);
-  const jsonStr = fenceMatch ? fenceMatch[1] : bareMatch ? bareMatch[0] : null;
-  if (!jsonStr) return [];
+  const parsed = parseJsonArray(raw);
+  if (!parsed) return [];
+  const selected = parsed.filter((p): p is string => typeof p === "string");
 
-  try {
-    const selected: string[] = JSON.parse(jsonStr);
-    const validPaths = files.map((f) => f.path);
-    const validSet = new Set(validPaths);
-    const mapped = selected.map((p) => {
-      if (validSet.has(p)) return p;
-      const stripped = stripDynamicSegments(p);
-      const strippedLower = stripped.toLowerCase();
-      const lower = p.toLowerCase();
-      const exact = validPaths.find(
-        (vp) =>
-          vp.toLowerCase() === lower ||
-          stripDynamicSegments(vp).toLowerCase() === strippedLower,
-      );
-      if (exact) return exact;
-      const filename = p.split("/").pop()?.toLowerCase();
-      if (!filename) return null;
-      const byName = validPaths.filter(
-        (vp) => vp.split("/").pop()?.toLowerCase() === filename,
-      );
-      return byName.length === 1 ? byName[0] : null;
-    });
-    return mapped.filter((p): p is string => p !== null);
-  } catch {
-    return [];
-  }
+  const validPaths = files.map((f) => f.path);
+  const validSet = new Set(validPaths);
+  const mapped = selected.map((p) => {
+    if (validSet.has(p)) return p;
+    const stripped = stripDynamicSegments(p);
+    const strippedLower = stripped.toLowerCase();
+    const lower = p.toLowerCase();
+    const exact = validPaths.find(
+      (vp) =>
+        vp.toLowerCase() === lower ||
+        stripDynamicSegments(vp).toLowerCase() === strippedLower,
+    );
+    if (exact) return exact;
+    const filename = p.split("/").pop()?.toLowerCase();
+    if (!filename) return null;
+    const byName = validPaths.filter(
+      (vp) => vp.split("/").pop()?.toLowerCase() === filename,
+    );
+    return byName.length === 1 ? byName[0] : null;
+  });
+  return mapped.filter((p): p is string => p !== null);
 }
 
 function layerKeywords(prompt: string, paths: string[]): string[] {
@@ -215,7 +212,13 @@ export async function POST(req: NextRequest) {
       prompt: string;
       files: FileEntry[];
     };
-    if (!prompt || !Array.isArray(files)) {
+    if (
+      !prompt ||
+      !Array.isArray(files) ||
+      files.some(
+        (f) => typeof f?.path !== "string" || typeof f?.content !== "string",
+      )
+    ) {
       return NextResponse.json(
         { error: "prompt and files required" },
         { status: 400 },
@@ -229,6 +232,14 @@ export async function POST(req: NextRequest) {
     }
     const { owner } = await getRequestContext(req);
     const paths = files.map((f) => f.path);
+    if (
+      !owner &&
+      estimateTokens(prompt + files.map((f) => f.content).join("\n")) >
+        LLM_TOKEN_LIMIT
+    ) {
+      const kw = layerKeywords(prompt, paths);
+      return NextResponse.json({ selected: kw, layer: 2 });
+    }
     const llm = await layerLLM(prompt, files, owner);
     if (llm.length > 0) return NextResponse.json({ selected: llm, layer: 1 });
     const kw = layerKeywords(prompt, paths);

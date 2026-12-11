@@ -1,6 +1,5 @@
 "use client";
 import { useState, useEffect, useMemo, useRef } from "react";
-import { useRouter } from "next/navigation";
 import { DEFAULT_EXTS, EXT_GROUPS } from "@/config/fileExtensions";
 import FileTreeBase from "@/components/FileTreeBase";
 import RepoSelector from "@/components/briefer/RepoSelector";
@@ -35,7 +34,6 @@ import { TOOLS_CONFIG } from "@/config/tools";
 import ToolHeader from "@/components/ToolHeader";
 import Card from "@/components/Card";
 import TagButton from "@/components/TagButton";
-import StatusBadge from "@/components/StatusBadge";
 import MonoText from "@/components/MonoText";
 import ErrorText from "@/components/ErrorText";
 import MobileNotOptimized from "@/components/MobileNotOptimized";
@@ -99,8 +97,6 @@ export default function CodeBrieferPage() {
   const [selectedTemplates, setSelectedTemplates] = useState<Set<string>>(
     new Set(),
   );
-  const safeSelectedTemplates =
-    selectedTemplates instanceof Set ? selectedTemplates : new Set<string>();
   const [promptBody, setPromptBody] = useState(DEFAULT_PROMPT);
   const [additionalPrompt, setAdditionalPrompt] = useState("");
   const [fileNamesHint, setFileNamesHint] = useState("");
@@ -110,7 +106,6 @@ export default function CodeBrieferPage() {
   const [joining, setJoining] = useState(false);
   const [copied, setCopied] = useState(false);
   const [repoError, setRepoError] = useState("");
-  const router = useRouter();
   const [llmSuggestion, setLlmSuggestion] = useState("");
   const [llmSkippedReason, setLlmSkippedReason] = useState("");
   const [llmEnabled, setLlmEnabled] = useState(true);
@@ -701,7 +696,6 @@ export default function CodeBrieferPage() {
           additional_prompt: additionalPrompt || null,
           files_selected: paths,
           text_output: built,
-          llm_suggestion: llmSuggestion || null,
         }),
       }).catch(() => {});
       if (llmEnabled) {
@@ -800,8 +794,6 @@ export default function CodeBrieferPage() {
           : isChange
             ? "change"
             : "full";
-  const allModelsExhausted =
-    models.length > 0 && models.every((m) => m.exhausted);
   const toolConfig = TOOLS_CONFIG.find((t) => t.href === "/tools/code-briefer");
   function cycleContextMode() {
     setContextMode((prev) => {
@@ -1058,7 +1050,7 @@ export default function CodeBrieferPage() {
                 {templates.map((t) => (
                   <TagButton
                     key={t.id}
-                    active={safeSelectedTemplates.has(t.id)}
+                    active={selectedTemplates.has(t.id)}
                     onClick={() => selectTemplate(t)}
                   >
                     {t.label}
@@ -1188,8 +1180,6 @@ export default function CodeBrieferPage() {
                 joinedFiles={joinedFiles}
                 fullContextFiles={fullContextFiles}
                 allExpanded={allExpanded}
-                templates={templates}
-                selectedTemplates={safeSelectedTemplates}
                 onCopy={async () => {
                   await navigator.clipboard.writeText(output);
                   setCopied(true);

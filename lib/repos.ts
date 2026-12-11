@@ -3,15 +3,19 @@ import path from "path";
 
 const CONFIG_PATH = path.join(process.cwd(), "config", "repos.config.json");
 
-export function getAllowedRepoPaths(): string[] {
+export function getRepos(): { label: string; path: string }[] {
   try {
-    const repos: { label: string; path: string }[] = JSON.parse(
-      fs.readFileSync(CONFIG_PATH, "utf-8"),
-    );
-    return repos.map((r) => r.path);
+    return JSON.parse(fs.readFileSync(CONFIG_PATH, "utf-8")) as {
+      label: string;
+      path: string;
+    }[];
   } catch {
     return [];
   }
+}
+
+export function getAllowedRepoPaths(): string[] {
+  return getRepos().map((r) => r.path);
 }
 
 export function resolveFilePath(

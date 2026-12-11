@@ -1,5 +1,8 @@
 import { summarizeFile } from "@/lib/summarize";
-import { buildWarningsBlock } from "@/lib/briefer/llmPrompts";
+import {
+  buildWarningsBlock,
+  REVIEW_REMINDER,
+} from "@/lib/briefer/llmPrompts";
 
 const CAVEMAN_RULES =
   "---\n" +
@@ -30,8 +33,6 @@ const CAVEMAN_RULES =
   "Drop caveman for: security warnings, irreversible action confirmations, multi-step sequences where fragment order risks misread. Resume caveman after clear part done.\n\n" +
   "## Boundaries\n\n" +
   'Code/commits/PRs: write normal. "stop caveman" or "normal mode": revert.';
-
-const REVIEW_REMINDER = "REVIEW YOUR OUTPUT FIRST BEFORE PRESENTING IT TO ME";
 
 const FOOTER_APPEND =
   "DO NOT ADD ANY COMMENTS.\n\n" +
